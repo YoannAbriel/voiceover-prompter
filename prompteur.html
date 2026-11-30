@@ -170,7 +170,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
 <div id="scene"><div id="ligne-lecture"></div><div id="texte"></div></div>
 <div id="aide">
   <kbd>Espace</kbd> suivre ma voix / pause · <kbd>↓</kbd><kbd>↑</kbd> ligne affichée · <kbd>Maj</kbd>+<kbd>↓</kbd><kbd>↑</kbd> phrase entière · <kbd>PgDn</kbd><kbd>PgUp</kbd> bloc · <kbd>Maj</kbd>+<kbd>PgDn</kbd><kbd>PgUp</kbd> acte · <kbd>molette</kbd> faire défiler (clic sur un mot pour repartir de là)<br>
-  <kbd>P</kbd> réécouter la ligne · <kbd>R</kbd> refaire la ligne · <kbd>⌫</kbd> refaire la précédente · <kbd>C</kbd> changer de prise<br>
+  <kbd>P</kbd> réécouter la ligne · <kbd>R</kbd> refaire la ligne · <kbd>⌫</kbd> refaire la précédente (après une reprise : la refaire encore) · <kbd>N</kbd> prochaine ligne pas encore faite · <kbd>C</kbd> changer de prise<br>
   <kbd>L</kbd> prise libre (sans suivi des mots ; <kbd>Espace</kbd>, <kbd>Entrée</kbd> ou 1,5 s de silence pour finir, <kbd>Échap</kbd> pour annuler) · <kbd>Maj</kbd>+<kbd>⌫</kbd> prise libre de la précédente<br>
   <kbd>E</kbd> réécrire la ligne (<kbd>Entrée</kbd> valide, <kbd>Échap</kbd> annule) · <kbd>A</kbd> assembler le bloc · <kbd>M</kbd> miroir · <kbd>+</kbd><kbd>−</kbd> taille · <kbd>H</kbd> cacher l'aide<br>
   <kbd>F</kbd> ligne signalée suivante · <kbd>Maj</kbd>+<kbd>F</kbd> précédente · <kbd>X</kbd> signaler toi-même la prise réécoutée (à refaire ; X de nouveau : retirer)<br>
@@ -198,7 +198,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   var MOTS_VIDES = { "le":1,"la":1,"les":1,"de":1,"des":1,"du":1,"un":1,"une":1,"et":1,"a":1,"l":1,"d":1,"en":1,"il":1,"y":1,"on":1,"ce":1,"c":1,"que":1,"qui":1,"est":1,"au":1,"aux":1,"ne":1,"pas":1,"se":1,"s":1,"qu":1,"n":1,"j":1,"je":1,"vous":1,"nous":1,"son":1,"sa":1,"ses":1,"par":1,"pour":1,"plus":1,"dans":1,"sur":1 };
   var NOMBRES = {}; "zero un deux trois quatre cinq six sept huit neuf dix onze douze treize quatorze quinze seize vingt trente quarante cinquante soixante cent cents mille heures heure minutes mois ans".split(" ").forEach(function (w) { NOMBRES[w] = 1; });
   // Réglages de l'enregistrement (secondes)
-  var MARGE_DEBUT = 0.4, MARGE_FIN = 0.3, GARDE = 0.15, SILENCE_FINAL = 0.6, PART_FINAL = 0.7, SILENCE_LIBRE = 1.5, ATTENTE_FINAL = 5;
+  var MARGE_DEBUT = 0.4, MARGE_FIN = 0.3, GARDE = 0.15, SILENCE_FINAL = 0.6, SILENCE_LONG = 2.5, PART_FINAL = 0.7, PART_FIN_PHRASE = 0.5, SILENCE_LIBRE = 1.5, ATTENTE_FINAL = 5;
   var TEMPS_VOSK = PARAMS.get("temps") !== "0";   // ?temps=0 : couper sans les horaires de Vosk (énergie seule), pour tester
   var GRAMMAIRE = PARAMS.get("grammaire") !== "0";   // ?grammaire=0 : Vosk sans grammaire (il écoute tout son vocabulaire), pour comparer
   // Mots que le petit modèle français ne connaît pas, ou entend autrement : ce qu'il dit à leur place, dans son orthographe
@@ -329,9 +329,12 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   }
   function remplirLigne(L) {
     var p = L.p; p.innerHTML = ""; L.mots = [];
+    // Morceaux de la ligne : un blanc net (‖) ou une fin de phrase (. ? ! : ; …) ouvre le suivant. Le silence ne valide la
+    // ligne qu'une fois le dernier morceau entendu (une pause écrite au milieu de la ligne n'en est pas la fin).
+    var seg = 0, coupure = false;
     L.texte.split(RE_MORCEAUX).forEach(function (m) {
       if (!m) return;
-      if (m === "‖") { p.insertAdjacentHTML("beforeend", '<span class="marque">‖</span>'); return; }
+      if (m === "‖") { coupure = true; p.insertAdjacentHTML("beforeend", '<span class="marque">‖</span>'); return; }
       if (/^\s\/\s$/.test(m)) { p.insertAdjacentHTML("beforeend", ' <span class="souffle">/</span> '); return; }
       if (/^\*\(.*\)\*$/.test(m)) { p.insertAdjacentHTML("beforeend", '<span class="note">' + echapper(m.slice(2, -2)) + "</span>"); return; }
       if (/^\*[^*].*\*$/.test(m) && !/^\*\*/.test(m)) { p.insertAdjacentHTML("beforeend", '<span class="note">' + echapper(m.slice(1, -1)) + "</span>"); return; }
@@ -341,8 +344,10 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
         if (/^\s+$/.test(w)) { p.appendChild(document.createTextNode(" ")); return; }
         var span = document.createElement("span"); span.className = "mot" + (fort ? " fort" : ""); span.textContent = w;
         var pieces = decouperMots(w), al = aliasDe(w);
-        if (pieces.length) pieces.forEach(function (piece) { L.mots.push({ n: piece, el: span, L: L, alias: al[piece] || null }); });
-        else L.mots.push({ n: "", el: span, L: L });   // ponctuation seule : jamais une position
+        if (pieces.length && coupure) { seg++; coupure = false; }
+        if (pieces.length) pieces.forEach(function (piece) { L.mots.push({ n: piece, el: span, L: L, alias: al[piece] || null, seg: seg }); });
+        else L.mots.push({ n: "", el: span, L: L, seg: seg });   // ponctuation seule : jamais une position
+        if (/[.?!:;…]["»”’)\]]*$/.test(w.replace(/\*/g, ""))) coupure = true;
         span.onclick = function () { var q = +span.dataset.i; if (!isNaN(q)) allerA(q, true, true); };
         p.appendChild(span);
       });
@@ -368,6 +373,8 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
       L.dernier = mots.length - 1;
       L.premierReel = L.reels.length ? L.reels[0] : -1;
       L.dernierReel = L.reels.length ? L.reels[L.reels.length - 1] : -1;
+      var sd = L.reels.length ? mots[L.dernierReel].seg : 0;
+      L.finPhrase = L.reels.filter(function (i) { return mots[i].seg === sd; });   // les mots du dernier morceau
     });
     // une ligne qui suit une note de respiration (« *(inspiration audible)* ») garde le souffle qui la précède
     lignes.forEach(function (L, k) { var P = lignes[k - 1]; L.apresSouffle = !!(P && P.muette && P.souffle && P.ib === L.ib); });
@@ -536,6 +543,11 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   function blocSuivant(sens) { allerA(premierMotDuBloc(Math.max(0, Math.min(blocs.length - 1, courantBloc + sens))), true, true); }
   function premiereNonFaite() {
     for (var k = 0; k < lignes.length; k++) { var L = lignes[k]; if (!L.muette && !L.optionnel && !faite(L)) return L; }
+    return null;
+  }
+  // La ligne qui suit dans le texte (faite ou non) : après une reprise, on reste à côté de la ligne refaite (⌫ la refait encore).
+  function ligneSuivante(L0) {
+    for (var k = lignes.indexOf(L0) + 1; k < lignes.length; k++) if (!lignes[k].muette) return lignes[k];
     return null;
   }
   function prochaineNonFaite(L0) {
@@ -745,7 +757,10 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     // Validation par le silence : résultat final de Vosk, puis au moins 0,6 s de silence, et 70 % des mots reconnus
     if (r.finalA != null && !libre) {
       if (r.derniereVoix > r.finalA + 0.05 * r.sr) r.finalA = null;
-      else if (r.n - r.derniereVoix >= SILENCE_FINAL * r.sr) { r.finalA = null; regleSilence(); }
+      else if (r.n - r.derniereVoix >= SILENCE_FINAL * r.sr) {
+        var longue = r.n - r.derniereVoix >= SILENCE_LONG * r.sr;
+        if (regleSilence(longue) !== "attendre" || longue) r.finalA = null;
+      }
     }
     // Un morceau attend ses horaires (ou sa transcription) et la voix fait une pause d'au moins 0,25 s :
     // on demande tout de suite à Vosk son résultat final, au lieu d'attendre sa fin d'énoncé.
@@ -849,11 +864,20 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     L.reels.forEach(function (i) { var m = mots[i]; if (m.vu && m.nReco != null && m.nReco >= borne && (n == null || m.nReco > n)) n = m.nReco; });
     return (n == null ? rec.n : n) - 0.35 * rec.sr;
   }
-  // Règle 2 : résultat final + 0,6 s de silence + 70 % des mots de la ligne reconnus.
-  function regleSilence() {
+  // Règle 2 : résultat final + 0,6 s de silence + 70 % des mots de la ligne reconnus + la moitié des mots de son dernier
+  // morceau (après le dernier ‖ ou la dernière fin de phrase). Sans ce dernier morceau, il faut 2,5 s de silence : une pause
+  // écrite au milieu de la ligne (« un truc pareil ? ‖ Un romancier ? ») ne la coupe plus. Rend "attendre" dans ce cas.
+  function partFinPhrase(L) {
+    if (!L.finPhrase || !L.finPhrase.length) return 1;
+    var v = 0, borne = rec ? rec.borne - 0.05 * rec.sr : -Infinity;
+    L.finPhrase.forEach(function (i) { if (mots[i].vu || (mots[i].t && mots[i].t.s >= borne)) v++; });
+    return v / L.finPhrase.length;
+  }
+  function regleSilence(longue) {
     var L = ligneCourante();
     if (!L || L.muette || L.lecture.validee || pos > L.dernierReel || pos < L.premier) return;
     if (partReconnue(L) < PART_FINAL) return;
+    if (!longue && partFinPhrase(L) < PART_FIN_PHRASE) { DEBUG.attenteFinPhrase = L.id + "/" + L.num; return "attendre"; }
     var etaitRefaire = modeRefaire === L;
     valider(L, "silence", rec ? rec.derniereVoix : 0);
     if (!etaitRefaire) allerA(corriger(L.dernier + 1), true, false);
@@ -866,10 +890,10 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     majLigne(L); majProgression();
     if (modeRefaire === L) {
       modeRefaire = null; L.el.classList.remove("refait");
-      var suite = prochaineNonFaite(L);
+      var suite = ligneSuivante(L);
       if (suite) { reinitLecture(suite); allerA(suite.premierReel, true, false); }
       DEBUG.sautRefaire = suite ? suite.id + "/" + suite.num : null;
-      dire("Ligne " + L.num + " de " + L.id + " refaite. Je passe à la prochaine ligne non faite" + (suite ? " (" + suite.id + ", ligne " + suite.num + ")." : "."));
+      dire("Ligne " + L.num + " de " + L.id + " refaite. ⌫ pour la refaire encore, ou continue avec la ligne suivante" + (suite ? " (" + suite.id + ", ligne " + suite.num + ")" : "") + ". N : la prochaine ligne pas encore faite.");
     }
   }
 
@@ -1509,7 +1533,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
       if (modeRefaire) modeRefaire.el.classList.remove("refait");
       allerA(L.premierReel, true, true);       // navigation : relecture de cette ligne, borne de départ = maintenant
       modeRefaire = L; L.el.classList.add("refait");
-      dire("⟲ " + L.id + ", ligne " + L.num + " : lis-la, je l'enregistre seule (prise p" + prochainK(L) + "), puis je passe à la prochaine ligne non faite.");
+      dire("⟲ " + L.id + ", ligne " + L.num + " : lis-la, je l'enregistre seule (prise p" + prochainK(L) + "), puis je me place sur la ligne suivante.");
     };
     if (!ecoute) { if (auto) arreterAuto(); demarrerReco().then(lancer).catch(function () {}); } else lancer();
   }
@@ -1578,7 +1602,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
       libre = null; lb.L.el.classList.remove("libre");
       lb.L.lecture.validee = true; majLigne(lb.L);
       envoyerPrise(lb.L, morceau, sr, { mode: "libre", methode: "libre-" + raison, transcription: trans.join(" "), texte: lb.L.texte, micro: r.micro, perte_ms: perteDans(r, debutS, finS), second: fenetreSecond(r.sess, debutS, finS) });
-      var suite = prochaineNonFaite(lb.L);
+      var suite = ligneSuivante(lb.L);
       if (suite) { reinitLecture(suite); allerA(suite.premierReel, true, false); } else afficher(true);
       if (!lb.etaitEcoute) arreterReco();
     });
@@ -2217,6 +2241,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     else if (k === "e" || k === "E") { e.preventDefault(); editer(ligneCourante()); }
     else if (k === "a" || k === "A") { assembler(); }
     else if (k === "f" || k === "F") { e.preventDefault(); ligneSignalee(e.shiftKey ? -1 : 1); }
+    else if (k === "n" || k === "N") { e.preventDefault(); var Lc = ligneCourante(), nf = Lc && (faite(Lc) ? prochaineNonFaite(Lc) : Lc); if (nf) { allerA(nf.premierReel, true, true); dire("→ " + nf.id + ", ligne " + nf.num + " : la prochaine ligne pas encore faite."); } }
     else if (k === "x" || k === "X") { e.preventDefault(); signalerPrise(cibleSignal()); }
     else if (k === "v" || k === "V") { e.preventDefault(); demarrerRevue(e.shiftKey || $("revue-bloc").checked); }
     else if (k === "h" || k === "H") { basculerAide(); }
