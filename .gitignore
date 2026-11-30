@@ -1,0 +1,7 @@
+# Téléchargés par installer.py, ou générés
+lib/
+modele/
+texte.js
+__pycache__/
+*.pyc
+*.wav
