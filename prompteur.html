@@ -29,6 +29,13 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
 #voyant.parle { background: var(--accent); box-shadow: 0 0 10px var(--accent); }
 #voyant.rec { background: var(--pause); box-shadow: 0 0 10px var(--pause); }
 #fichier { font-family: Consolas, monospace; color: var(--accent); }
+#micro-nom { color: #b9b3a8; padding: 3px 8px; border: 1px solid #333; border-radius: 4px; white-space: nowrap; max-width: 24vw; overflow: hidden; text-overflow: ellipsis; }
+#micro-nom b { color: var(--fg); font-weight: 600; }
+#micro-nom.ouvert { border-color: var(--ok); }
+#micro-nom.ouvert b { color: var(--ok); }
+#barre select[hidden] { display: none; }
+.acte-tete { font-size: 15px; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); margin: 0 0 14px; }
+.sous .micro { color: #8b867d; font-size: 11.5px; }
 #progres { color: #b9b3a8; }
 #scene { position: absolute; inset: 52px 0 96px 0; overflow: hidden; }
 #ligne-lecture { position: absolute; left: 0; right: 0; top: 30%; height: 0; border-top: 2px solid rgba(255,180,84,.35); z-index: 2; pointer-events: none; }
@@ -119,6 +126,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
 </head>
 <body>
 <div id="barre">
+  <select id="choix-texte" aria-label="Texte de lecture" hidden></select>
   <select id="choix-bloc" aria-label="Bloc"></select>
   <select id="choix-micro" aria-label="Micro"><option value="">Micro : par défaut</option></select>
   <button id="b-ecoute" type="button" title="Espace : suit ta voix et enregistre chaque ligne validée">Suivre ma voix</button>
@@ -133,11 +141,11 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   <button id="b-miroir" type="button" title="M">Miroir</button>
   <button id="b-moins" type="button" title="-">A−</button>
   <button id="b-plus" type="button" title="+">A+</button>
-  <span id="etat"><span id="voyant" aria-hidden="true"></span><span id="msg">prêt</span><span id="progres"></span><span>→</span><span id="fichier"></span></span>
+  <span id="etat"><span id="micro-nom" title="Le micro qui enregistre : son nom est noté avec chaque prise">micro : <b>par défaut</b></span><span id="voyant" aria-hidden="true"></span><span id="msg">prêt</span><span id="progres"></span><span>→</span><span id="fichier"></span></span>
 </div>
 <div id="scene"><div id="ligne-lecture"></div><div id="texte"></div></div>
 <div id="aide">
-  <kbd>Espace</kbd> suivre ma voix / pause · <kbd>↓</kbd><kbd>↑</kbd> ligne affichée · <kbd>Maj</kbd>+<kbd>↓</kbd><kbd>↑</kbd> phrase entière · <kbd>PgDn</kbd><kbd>PgUp</kbd> bloc · <kbd>molette</kbd> faire défiler (clic sur un mot pour repartir de là)<br>
+  <kbd>Espace</kbd> suivre ma voix / pause · <kbd>↓</kbd><kbd>↑</kbd> ligne affichée · <kbd>Maj</kbd>+<kbd>↓</kbd><kbd>↑</kbd> phrase entière · <kbd>PgDn</kbd><kbd>PgUp</kbd> bloc · <kbd>Maj</kbd>+<kbd>PgDn</kbd><kbd>PgUp</kbd> acte · <kbd>molette</kbd> faire défiler (clic sur un mot pour repartir de là)<br>
   <kbd>P</kbd> réécouter la ligne · <kbd>R</kbd> refaire la ligne · <kbd>⌫</kbd> refaire la précédente · <kbd>C</kbd> changer de prise<br>
   <kbd>L</kbd> prise libre (sans suivi des mots ; <kbd>Espace</kbd>, <kbd>Entrée</kbd> ou 1,5 s de silence pour finir, <kbd>Échap</kbd> pour annuler) · <kbd>Maj</kbd>+<kbd>⌫</kbd> prise libre de la précédente<br>
   <kbd>E</kbd> réécrire la ligne (<kbd>Entrée</kbd> valide, <kbd>Échap</kbd> annule) · <kbd>A</kbd> assembler le bloc · <kbd>M</kbd> miroir · <kbd>+</kbd><kbd>−</kbd> taille · <kbd>H</kbd> cacher l'aide<br>
@@ -253,6 +261,9 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
       var tete = document.createElement("div"); tete.className = "bloc-tete";
       tete.innerHTML = "<b>" + echapper(b.id) + "</b>" + (b.optionnel ? '<span class="optionnel">optionnel · </span>' : "") + echapper(b.titre) +
         (b.intention ? '<span class="intention">' + echapper(b.intention) + "</span>" : "");
+      if (b.acte && (ib === 0 || blocs[ib - 1].acte !== b.acte)) {
+        var at = document.createElement("div"); at.className = "acte-tete"; at.textContent = b.acte; div.appendChild(at);
+      }
       div.appendChild(tete);
       b.lignes.forEach(function (t, il) {
         var L = { ib: ib, id: b.id, num: il + 1, origine: t, texte: t, modif: null, optionnel: !!b.optionnel,
@@ -284,7 +295,11 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
       if (b.apres) { var a = document.createElement("div"); a.className = "apres"; a.textContent = b.apres; div.appendChild(a); }
       texte.appendChild(div);
       var o = document.createElement("option"); o.value = ib; o.textContent = b.id + (b.optionnel ? " (optionnel)" : "") + " · " + b.titre.slice(0, 60);
-      choix.appendChild(o);
+      // les blocs groupés par acte (« ## Acte 1 : … » du texte de lecture ; le test de micro a son groupe)
+      if (!choix.lastElementChild || choix.lastElementChild.dataset.acte !== (b.acte || "")) {
+        var og = document.createElement("optgroup"); og.label = b.acte || "Blocs"; og.dataset.acte = b.acte || ""; choix.appendChild(og);
+      }
+      choix.lastElementChild.appendChild(o);
     });
     indexer();
   }
@@ -472,6 +487,23 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
       do { k--; } while (k >= 0 && lignes[k].muette); if (k >= 0) allerA(lignes[k].premierReel, true, true);
     }
   }
+  // Maj+PgDn : l'acte suivant ; Maj+PgUp : le début de l'acte courant, puis l'acte précédent
+  function acteSuivant(sens) {
+    if (!blocs.length) return;
+    var i = courantBloc, a = blocs[i].acte;
+    if (sens > 0) {
+      while (i < blocs.length && blocs[i].acte === a) i++;
+      if (i >= blocs.length) { dire("C'est le dernier acte du texte (" + (a || "blocs") + ")."); return; }
+    } else {
+      var debut = i; while (debut > 0 && blocs[debut - 1].acte === a) debut--;
+      if (debut === courantBloc && pos <= premierMotDuBloc(debut)) {
+        if (debut === 0) { dire("C'est le premier acte du texte (" + (a || "blocs") + ")."); return; }
+        i = debut - 1; var a2 = blocs[i].acte; while (i > 0 && blocs[i - 1].acte === a2) i--;
+      } else i = debut;
+    }
+    allerA(premierMotDuBloc(i), true, true);
+    dire("▸ " + (blocs[i].acte || "Blocs") + " · " + blocs[i].id + " · " + blocs[i].titre);
+  }
   function premierMotDuBloc(ib) { for (var k = 0; k < lignes.length; k++) if (lignes[k].ib === ib && !lignes[k].muette) return lignes[k].premierReel; return 0; }
   function blocSuivant(sens) { allerA(premierMotDuBloc(Math.max(0, Math.min(blocs.length - 1, courantBloc + sens))), true, true); }
   function premiereNonFaite() {
@@ -501,6 +533,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
       });
       if (!choixMicro.options.length) { choixMicro.innerHTML = '<option value="">Micro : aucun trouvé</option>'; }
       if (garde) choixMicro.value = garde;
+      majMicroNom();
     });
   }
   function ouvrirMicro() {
@@ -520,7 +553,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
       m.analyse.fftSize = 1024; src.connect(m.analyse); m.buf = new Float32Array(m.analyse.fftSize);
       micro = m;
       var piste = s.getAudioTracks()[0]; vuInfo.textContent = ((piste && piste.label) ? piste.label : "micro ouvert") + " · " + ctx.sampleRate + " Hz";
-      listerMicros(); dernierT = performance.now(); clearInterval(minuterie); minuterie = setInterval(function () { mesurer(performance.now()); }, 50);
+      majMicroNom(); listerMicros(); dernierT = performance.now(); clearInterval(minuterie); minuterie = setInterval(function () { mesurer(performance.now()); }, 50);
       return m;
     }).catch(function (e) {
       var nom = e && e.name;
@@ -539,6 +572,16 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   function fermerMicro() {
     clearInterval(minuterie); fermerMicroObjet(micro);
     micro = { flux: null, ctx: null, analyse: null, buf: null, src: null }; vuBar.style.width = "0%"; vuInfo.textContent = "micro fermé";
+    majMicroNom();
+  }
+  // Le nom du micro, bien visible : celui qui est ouvert (vert), sinon celui choisi dans la liste. Noté avec chaque prise.
+  function nomMicro(l) { return String(l || "").replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)\s*$/i, "").trim(); }
+  function majMicroNom() {
+    var el = $("micro-nom"), piste = micro.flux && micro.flux.getAudioTracks()[0], o = choixMicro.options[choixMicro.selectedIndex];
+    var nom = nomMicro(piste ? piste.label : (o ? o.textContent.replace(/^Micro : /, "") : "")) || "par défaut";
+    el.innerHTML = (piste ? "micro ouvert : " : "micro : ") + "<b>" + echapper(nom) + "</b>";
+    el.classList.toggle("ouvert", !!piste);
+    el.title = (piste ? "Micro ouvert : " + piste.label : "Micro choisi : " + nom) + ". Son nom est noté avec chaque prise (index.json).";
   }
   var silenceDepuis = 0;
   function mesurer(t) {
@@ -975,7 +1018,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     r.finPrec = finS;
     info.debut = debutS / sr; info.fin = finS / sr; info.duree = (finS - debutS) / sr; info.methode = methode; info.seuil = +thr.toFixed(1);
     DEBUG.coupes.push(info);
-    r.envois.push({ L: L, x: morceau, debutS: debutS, finS: finS, limite: r.n + 10 * sr, info: { mode: "suivi", methode: methode, texte: c.texte } });
+    r.envois.push({ L: L, x: morceau, debutS: debutS, finS: finS, limite: r.n + 10 * sr, info: { mode: "suivi", methode: methode, texte: c.texte, micro: r.micro } });
     traiterEnvois(r, false);
   }
   function traiterEnvois(r, forcer) {
@@ -1016,7 +1059,9 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     return new Blob([buf], { type: "audio/wav" });
   }
   function requete(methode, url, corps, entetes) {
-    return fetch(url, { method: methode, body: corps, headers: entetes || {}, cache: "no-store" }).then(function (r) {
+    entetes = entetes || {};
+    if (methode === "POST" && DATA.lecture) entetes["X-Lecture"] = encodeURIComponent(DATA.lecture);   // le serveur refuse si ce n'est plus son texte
+    return fetch(url, { method: methode, body: corps, headers: entetes, cache: "no-store" }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.erreur || ("erreur " + r.status)); return j; });
     });
   }
@@ -1024,10 +1069,10 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     if (!dejaCompte) { L.attente++; majLigne(L); }
     var blob = wav24(x, sr);
     var h = { "Content-Type": "audio/wav", "X-Texte": encodeURIComponent(info.texte || L.texte), "X-Transcription": encodeURIComponent(info.transcription || ""),
-              "X-Mode": info.mode, "X-Methode": encodeURIComponent(info.methode || "") };
+              "X-Mode": info.mode, "X-Methode": encodeURIComponent(info.methode || ""), "X-Micro": encodeURIComponent(info.micro || "") };
     return requete("POST", "/prise?bloc=" + encodeURIComponent(L.id) + "&ligne=" + L.num, blob, h).then(function (j) {
       L.attente = Math.max(0, L.attente - 1);
-      L.prises.push({ k: j.k, duree: j.duree, libre: j.libre, transcription: j.transcription, texte: j.texte, methode: j.methode });
+      L.prises.push({ k: j.k, duree: j.duree, libre: j.libre, transcription: j.transcription, texte: j.texte, methode: j.methode, micro: j.micro });
       if (analyse.active) L.analyseK = j.k;   // le drapeau d'une autre prise disparaît : « analyse… » en attendant
       DEBUG.prises.push(j); majLigne(L); majFichier();
       suivreAnalyse(L, j.k);
@@ -1061,7 +1106,8 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     lecteurLigne = L; lecteur.dataset.k = k; derniereJouee = L;
     lecteur.src = "/prise?bloc=" + encodeURIComponent(L.id) + "&ligne=" + L.num + "&k=" + k;
     lecteur.play().catch(function (e) { finLecture(); dire("Lecture impossible : " + e.message, true); });
-    dire("▶ " + L.id + ", ligne " + L.num + ", prise p" + k + (L.choisie === k ? " (choisie)" : ""));
+    var pm = L.prises.filter(function (p) { return p.k === k; })[0];
+    dire("▶ " + L.id + ", ligne " + L.num + ", prise p" + k + (L.choisie === k ? " (choisie)" : "") + (pm && pm.micro ? " · micro : " + nomMicro(pm.micro) : ""));
   }
   function choisir(L, k) {
     return requete("POST", "/choisir?bloc=" + encodeURIComponent(L.id) + "&ligne=" + L.num + "&prise=" + (k || 0)).then(function (j) {
@@ -1090,7 +1136,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
       }
       d.innerHTML = '<button type="button" class="pj">▶ p' + p.k + (p.duree ? " · " + fr(p.duree) + " s" : "") + "</button>" +
         '<button type="button" class="pc" title="Choisir cette prise">' + (p.k === L.choisie ? "★ choisie" : "★") + "</button>" +
-        qm + (p.libre ? '<span class="tag">libre</span>' : "") + (vieux ? '<span class="vieux" title="' + echapper(p.texte) + '">ancien texte</span>' : "");
+        qm + (p.micro ? '<span class="micro" title="Micro : ' + echapper(p.micro) + '">' + echapper(nomMicro(p.micro)) + "</span>" : "") + (p.libre ? '<span class="tag">libre</span>' : "") + (vieux ? '<span class="vieux" title="' + echapper(p.texte) + '">ancien texte</span>' : "");
       d.title = p.transcription ? "Entendu : " + p.transcription : "";
       d.querySelector(".pj").onclick = function () { jouer(L, p.k); };
       d.querySelector(".pc").onclick = function () { choisir(L, p.k === L.choisie ? 0 : p.k); };
@@ -1406,7 +1452,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
       DEBUG.coupes.push({ bloc: lb.L.id, ligne: lb.L.num, regle: "libre", raison: raison, debut: debutS / sr, fin: finS / sr, duree: (finS - debutS) / sr, seuil: +thr.toFixed(1), methode: "libre" });
       libre = null; lb.L.el.classList.remove("libre");
       lb.L.lecture.validee = true; majLigne(lb.L);
-      envoyerPrise(lb.L, morceau, sr, { mode: "libre", methode: "libre-" + raison, transcription: trans.join(" "), texte: lb.L.texte });
+      envoyerPrise(lb.L, morceau, sr, { mode: "libre", methode: "libre-" + raison, transcription: trans.join(" "), texte: lb.L.texte, micro: r.micro });
       var suite = prochaineNonFaite(lb.L);
       if (suite) { reinitLecture(suite); allerA(suite.premierReel, true, false); } else afficher(true);
       if (!lb.etaitEcoute) arreterReco();
@@ -1555,6 +1601,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   // Branche le son du micro : enregistreur + (si Vosk) reconnaissance, sur les mêmes échantillons.
   function brancher(m, avecVosk) {
     var sess = { micro: m, rec: creerEnregistreur(m.ctx.sampleRate), reco: null, noeud: null };
+    var piste = m.flux && m.flux.getAudioTracks()[0]; sess.rec.micro = (piste && piste.label) || "";
     if (avecVosk) attacherReco(sess);
     sess.noeud = m.ctx.createScriptProcessor(4096, 1, 1);
     sess.noeud.onaudioprocess = function (e) {
@@ -1670,7 +1717,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     var sess = session, chrome = reco;
     ecoute = false; session = null; rec = null; recoVosk = null; noeudVosk = null; reco = null;
     clearInterval(veille); clearInterval(minuterie); micro = { flux: null, ctx: null, analyse: null, buf: null, src: null };
-    vuBar.style.width = "0%"; vuInfo.textContent = "micro fermé";
+    vuBar.style.width = "0%"; vuInfo.textContent = "micro fermé"; majMicroNom();
     voyant.className = ""; msg.textContent = "en pause"; $("b-ecoute").classList.remove("actif");
     if (chrome) { try { chrome.stop(); } catch (err) {} }
     if (!sess) return Promise.resolve();
@@ -1698,10 +1745,54 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   }
   function arreterAuto() { auto = false; clearInterval(veille); fermerMicro(); $("b-auto").classList.remove("actif"); voyant.className = ""; msg.textContent = "en pause"; }
 
+  // ---- Texte de lecture : la liste « Texte » fait ouvrir au serveur un autre texte et son dossier de prises, puis la page se recharge ----
+  var choixTexte = $("choix-texte");
+  function chargerTextes() {
+    return requete("GET", "/textes").then(function (j) {
+      var ts = j.textes || [], videos = {};
+      ts.forEach(function (t) { videos[t.video] = 1; });
+      choixTexte.innerHTML = "";
+      ts.forEach(function (t) {
+        var o = document.createElement("option"); o.value = t.id;
+        o.textContent = "Texte : " + t.nom + (Object.keys(videos).length > 1 ? " (" + t.video + ")" : "");
+        o.title = t.id + " → prises dans " + t.dossier; choixTexte.appendChild(o);
+      });
+      choixTexte.value = j.courant || "";
+      var c = ts.filter(function (t) { return t.id === j.courant; })[0];
+      choixTexte.title = "Texte de lecture" + (c ? " : " + c.id + ". Ses prises vont dans " + c.dossier : "") + ". Chaque texte a son dossier de prises.";
+      choixTexte.hidden = !ts.length;
+      return ts;
+    }).catch(function () { choixTexte.hidden = true; return []; });   // ancien serveur : pas de liste
+  }
+  function occupePourChanger() {
+    if (ecoute || libre) return "Arrête d'abord l'écoute (Espace) : on ne change pas de texte pendant un enregistrement.";
+    if (lignes.some(function (L) { return L.attente > 0; })) return "Une prise est en cours d'envoi : attends qu'elle soit enregistrée (✓ dans la marge), puis recommence.";
+    if (lignes.some(function (L) { return L.echecs.length; })) return "Des prises n'ont pas pu être envoyées (⚠ dans la marge) : renvoie-les avant de changer de texte.";
+    return null;
+  }
+  function changerTexte(id) {
+    if (!id || id === DATA.lecture) return Promise.resolve(false);
+    var occ = occupePourChanger();
+    if (occ) { dire(occ, true); choixTexte.value = DATA.lecture || ""; return Promise.resolve(false); }
+    if (revue) finirRevue(true);
+    if (auto) arreterAuto();
+    choixTexte.disabled = true;
+    dire("J'ouvre ce texte et son dossier de prises… (si une prise est en cours d'analyse, j'attends la fin, 20 s au plus)");
+    return requete("POST", "/texte?lecture=" + encodeURIComponent(id)).then(function (j) {
+      dire("Texte ouvert, ses prises vont dans " + j.dossier + " : je recharge la page.");
+      DEBUG.rechargement = true; location.reload(); return true;
+    }).catch(function (e) {
+      choixTexte.disabled = false; choixTexte.value = DATA.lecture || "";
+      dire("Je n'ai pas pu changer de texte : " + e.message, true); return false;
+    });
+  }
+  choixTexte.onchange = function () { choixTexte.blur(); changerTexte(choixTexte.value); };
+
   // ---- Serveur : état des prises et réécritures ----
   function chargerServeur() {
     return requete("GET", "/prises").then(function (j) {
       serveur.ok = true; serveur.racine = j.racine || "";
+      if (j.lecture && DATA.lecture && j.lecture !== DATA.lecture) dire("Le serveur a ouvert un autre texte (" + j.lecture + ") : recharge la page (F5).", true);
       var parId = {}; lignes.forEach(function (L) { parId[L.id + "/" + L.num] = L; });
       var conflits = [], aRefaire = false;
       Object.keys(j.modifications || {}).forEach(function (b) {
@@ -1785,8 +1876,8 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     if (e.code === "Space") { e.preventDefault(); basculerEcoute(); }
     else if (k === "ArrowDown") { e.preventDefault(); if (e.repeat && performance.now() - (window.__dernFleche || 0) < 120) return; window.__dernFleche = performance.now(); e.shiftKey ? phrase(1) : ligneAffichee(1); }
     else if (k === "ArrowUp") { e.preventDefault(); if (e.repeat && performance.now() - (window.__dernFleche || 0) < 120) return; window.__dernFleche = performance.now(); e.shiftKey ? phrase(-1) : ligneAffichee(-1); }
-    else if (k === "PageDown") { e.preventDefault(); blocSuivant(1); }
-    else if (k === "PageUp") { e.preventDefault(); blocSuivant(-1); }
+    else if (k === "PageDown") { e.preventDefault(); e.shiftKey ? acteSuivant(1) : blocSuivant(1); }
+    else if (k === "PageUp") { e.preventDefault(); e.shiftKey ? acteSuivant(-1) : blocSuivant(-1); }
     else if (k === "Backspace") { e.preventDefault(); var av = ligneAvant(); if (av) { e.shiftKey ? priseLibre(av) : refaire(av); } }
     else if (k === "p" || k === "P") { jouer(ligneP()); }
     else if (k === "r" || k === "R") { refaire(ligneCourante()); }
@@ -1849,6 +1940,10 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   };
   DEBUG.rec = function () { return rec ? { n: rec.n, sr: rec.sr, file: rec.file.length, finPrec: rec.finPrec, plancher: rec.plancher, tempsMots: rec.tempsMots.length } : null; };
   DEBUG.pret = chargerServeur;
+  DEBUG.changerTexte = changerTexte;
+  DEBUG.texte = function () { return { lecture: DATA.lecture || null, source: DATA.source, blocs: blocs.length, liste: [].map.call(choixTexte.options, function (o) { return o.value; }), choisi: choixTexte.value,
+    groupes: [].map.call(choix.querySelectorAll("optgroup"), function (g) { return { acte: g.label, blocs: [].map.call(g.children, function (o) { return blocs[+o.value].id; }) }; }) }; };
+  DEBUG.micro = function () { return { affiche: $("micro-nom").textContent, ouvert: $("micro-nom").classList.contains("ouvert"), rec: rec ? rec.micro : null }; };
   DEBUG.grammaire = function (opt) { return grammaireVosk(opt); };
   DEBUG.horsLexique = function () { return Object.keys(horsLexique); };
   DEBUG.chargerLexique = function () { return chargerLexique().then(function (x) { return x ? x.size : 0; }); };
@@ -1866,7 +1961,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   construire(); ajusterScene(); allerA(0, false); listerMicros();
   if (!blocs.length) dire("Aucun texte : lance d'abord prepare.py.", true);
   if (location.protocol === "file:") dire("Ouvre plutôt la page par http://127.0.0.1:8778/prompteur.html (lancer_prompteur.ps1) : le micro et l'enregistrement en ont besoin.", false);
-  else DEBUG.charge = chargerServeur();
+  else DEBUG.charge = chargerServeur().then(chargerTextes);
 })();
 </script>
 </body>

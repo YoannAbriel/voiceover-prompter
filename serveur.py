@@ -1,11 +1,28 @@
 # -*- coding: utf-8 -*-
 """Serveur local du prompteur : sert la page et garde les prises de voix, ligne par ligne.
 
-Usage : python -I pipeline/son/prompteur/serveur.py [--racine DOSSIER] [--port 8778]
+Usage : python -I pipeline/son/prompteur/serveur.py [--lecture TEXTE.md] [--racine DOSSIER] [--port 8778]
 
 Bibliothèque standard seulement. Écoute seulement sur 127.0.0.1.
 
+Textes de lecture et dossiers de prises : un dossier par texte, pour ne jamais mélanger les prises.
+  Le serveur ouvre un texte (videos/*/script/lecture_*.md) et le dossier de prises qui va avec : textes.json
+  (« dossiers », relatifs au dossier de la vidéo), sinon son/voix/<nom> pour lecture_<nom>.md. La page en change
+  (POST /texte) ; le choix est retenu dans dernier_texte.json pour le prochain lancement.
+  Au démarrage : --lecture (et --racine si donnée) ; sinon --racine seule, avec les actes 0 et 1 (comme avant) ;
+  sinon le dernier texte choisi ; sinon les actes 0 et 1. Variables pour les tests : PROMPTEUR_TEXTES (textes.json),
+  PROMPTEUR_ETAT (dernier_texte.json), PROMPTEUR_STUDIO (dossier du studio).
+  Le texte ouvert est servi en /texte.js depuis la mémoire : texte.js sur le disque (prepare.py) ne change pas.
+
 Points d'accès :
+  GET  /texte.js                            le texte ouvert (window.PROMPTEUR = {source, lecture, blocs})
+  GET  /textes                              les textes de lecture disponibles et leur dossier de prises
+  POST /texte?lecture=<identifiant>         ouvre un autre texte et son dossier de prises (index, qualité,
+                                            modifications, analyse) ; attend la fin d'une analyse en cours (20 s
+                                            au plus), sinon refuse (409). La page se recharge ensuite.
+  Toute écriture envoyée avec X-Lecture (identifiant du texte de la page) est refusée (409) si le serveur a un
+  autre texte ouvert, et une prise d'un bloc absent du texte ouvert aussi : une page restée ouverte sur l'ancien
+  texte n'écrit jamais dans le nouveau dossier.
   GET  /prises                              index JSON des prises, choix, assemblages et modifications ; aussi
                                             « qualite » (contenu de qualite.json, ou null) et « analyse »
                                             ({active, en_cours, attente : prises « bloc/ligne/k » en file ou en cours})
@@ -13,7 +30,7 @@ Points d'accès :
   GET  /assemblage?bloc=a1-03               le bloc assemblé (WAV)
   POST /prise?bloc=a1-03&ligne=3            corps = WAV mono 24 bits ; écrit <racine>/<bloc>/<bloc>_l03_p<k>.wav
        en-têtes facultatifs (encodés en URL) : X-Texte (texte lu), X-Transcription (ce que Vosk a entendu),
-       X-Mode (« suivi » ou « libre »), X-Methode (comment la coupe a été trouvée)
+       X-Mode (« suivi » ou « libre »), X-Methode (comment la coupe a été trouvée), X-Micro (nom du micro)
        puis met l'analyse de la prise en file (voir plus bas) ; la réponse n'attend pas l'analyse
   POST /choisir?bloc=…&ligne=…&prise=…      prise=0 : revenir à « la dernière »
   POST /assembler?bloc=…[&blanc=0.25&blanc_long=0.6]
@@ -43,7 +60,9 @@ Contrôle de qualité des prises (drapeaux ⚑ de la page) :
 """
 import argparse
 import datetime
+import glob
 import http.server
+import importlib.util
 import io
 import json
 import os
@@ -52,14 +71,22 @@ import struct
 import subprocess
 import sys
 import tarfile
+import tempfile
 import threading
 import time
 import urllib.parse
 import wave
 
 ICI = os.path.dirname(os.path.abspath(__file__))
-STUDIO = os.path.dirname(os.path.dirname(os.path.dirname(ICI)))
+STUDIO = os.environ.get("PROMPTEUR_STUDIO") or os.path.dirname(os.path.dirname(os.path.dirname(ICI)))
+VIDEOS = os.path.join(STUDIO, "videos")
+LECTURE_DEFAUT = os.path.join(VIDEOS, "01-ai2040-plan-a", "script", "lecture_actes0-1.md")
 RACINE_DEFAUT = os.path.join(STUDIO, "videos", "01-ai2040-plan-a", "son", "voix", "moi")
+CONFIG_TEXTES = os.environ.get("PROMPTEUR_TEXTES") or os.path.join(ICI, "textes.json")
+ETAT = os.environ.get("PROMPTEUR_ETAT") or os.path.join(ICI, "dernier_texte.json")
+# dossier des prises de chaque texte, relatif au dossier de la vidéo (textes.json complète ou remplace ces valeurs)
+DOSSIERS_DEFAUT = {"lecture_actes0-1.md": "son/voix/moi", "lecture_test_micro.md": "son/voix/test_micro"}
+ATTENTE_ANALYSE = 20                  # secondes : changer de texte attend au plus la fin d'une analyse en cours
 TEXTE_JS = os.path.join(ICI, "texte.js")
 CONTROLE = os.path.join(STUDIO, "pipeline", "son", "controle_voix.py")
 PYTHON_BLENDER = r"C:\Program Files\Blender Foundation\Blender 5.3\5.3\python\bin\python.exe"
@@ -234,13 +261,125 @@ def reechantillonner24(brut, sr_de, sr_vers):
 
 
 # ---------------------------------------------------------------- texte de lecture
+TEXTE = None          # le texte ouvert, dans le serveur : {"lecture", "chemin", "racine", "donnees"}
+INSTANTANE = None     # sa copie en JSON pour l'analyse (variable PROMPTEUR_TEXTE du sous-processus)
+
+
 def lire_texte():
+    """{id de bloc: bloc} du texte ouvert. Dans le serveur : le texte choisi, en mémoire. Dans l'analyse lancée par le
+    serveur : sa copie (variable PROMPTEUR_TEXTE). Ailleurs (outils lancés à la main) : texte.js de prepare.py."""
+    if TEXTE is not None:
+        return {b["id"]: b for b in TEXTE["donnees"]["blocs"]}
+    copie = os.environ.get("PROMPTEUR_TEXTE", "")
     try:
-        s = open(TEXTE_JS, encoding="utf-8").read()
-        d = json.loads(s[s.index("=") + 1:].strip().rstrip(";"))
+        if copie and os.path.isfile(copie):
+            with open(copie, encoding="utf-8") as f:
+                d = json.load(f)
+        else:
+            s = open(TEXTE_JS, encoding="utf-8").read()
+            d = json.loads(s[s.index("=") + 1:].strip().rstrip(";"))
         return {b["id"]: b for b in d.get("blocs", [])}
     except (OSError, ValueError) as e:
         raise Refus(500, f"texte.js illisible ({e}) : relance prepare.py")
+
+
+def module_prepare():
+    """prepare.py (lecture des textes) : chargé par son chemin, le serveur tourne en mode isolé (python -I)"""
+    spec = importlib.util.spec_from_file_location("prepare_prompteur", os.path.join(ICI, "prepare.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def ident_texte(chemin):
+    """identifiant d'un texte ou d'un dossier : chemin relatif au studio, avec des « / » (absolu s'il est ailleurs)"""
+    p, s = os.path.realpath(chemin), os.path.realpath(STUDIO)
+    return (os.path.relpath(p, s) if p.lower().startswith(s.lower() + os.sep) else p).replace("\\", "/")
+
+
+def config_textes():
+    d = dict(DOSSIERS_DEFAUT)
+    try:
+        with open(CONFIG_TEXTES, encoding="utf-8") as f:
+            c = json.load(f)
+        if isinstance(c, dict) and isinstance(c.get("dossiers"), dict):
+            d.update({k: v for k, v in c["dossiers"].items() if isinstance(v, str) and v.strip()})
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError) as e:
+        journal(f"[textes] {CONFIG_TEXTES} illisible ({e}) : je prends les dossiers par défaut")
+    return d
+
+
+def racine_de(chemin):
+    """dossier des prises d'un texte de lecture : textes.json (par identifiant, sinon par nom de fichier),
+    sinon son/voix/<nom> pour lecture_<nom>.md, dans le dossier de la vidéo"""
+    video = os.path.dirname(os.path.dirname(os.path.realpath(chemin)))
+    nom, cfg = os.path.basename(chemin), config_textes()
+    d = cfg.get(ident_texte(chemin)) or cfg.get(nom)
+    if not d:
+        m = re.fullmatch(r"lecture_(.+)\.md", nom)
+        d = "son/voix/" + (m.group(1) if m else os.path.splitext(nom)[0])
+    return os.path.normpath(os.path.join(video, d))
+
+
+def description_texte(chemin, racine=None):
+    racine = racine or racine_de(chemin)
+    return {"id": ident_texte(chemin), "chemin": os.path.realpath(chemin),
+            "video": os.path.basename(os.path.dirname(os.path.dirname(os.path.realpath(chemin)))),
+            "nom": re.sub(r"^lecture_|\.md$", "", os.path.basename(chemin)), "racine": os.path.realpath(racine),
+            "dossier": ident_texte(racine)}
+
+
+def textes_disponibles():
+    out = [description_texte(p) for p in sorted(glob.glob(os.path.join(VIDEOS, "*", "script", "lecture_*.md")))]
+    if TEXTE is not None:   # le texte ouvert garde son dossier (--racine), même s'il vient d'ailleurs
+        out = [t for t in out if t["id"] != TEXTE["lecture"]] + [description_texte(TEXTE["chemin"], TEXTE["racine"])]
+        out.sort(key=lambda t: t["id"])
+    return out
+
+
+def charger_texte(chemin):
+    if not os.path.isfile(chemin):
+        raise Refus(404, f"texte de lecture introuvable : {chemin}")
+    try:
+        d = module_prepare().donnees(chemin, ident_texte(chemin))
+    except (OSError, UnicodeDecodeError) as e:
+        raise Refus(400, f"texte de lecture illisible ({e})")
+    if not d["blocs"]:
+        raise Refus(400, "aucun bloc dans ce texte de lecture (« ### id · titre », puis des lignes « > … »)")
+    return d
+
+
+def installer_texte(chemin, racine, donnees):
+    global TEXTE
+    TEXTE = {"lecture": donnees["lecture"], "chemin": os.path.realpath(chemin), "racine": os.path.realpath(racine), "donnees": donnees}
+    if INSTANTANE:
+        tmp = INSTANTANE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(donnees, f, ensure_ascii=False)
+        remplacer(tmp, INSTANTANE)
+
+
+def lire_etat():
+    try:
+        with open(ETAT, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def sauver_etat():
+    try:
+        tmp = ETAT + ".tmp"
+        with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+            impose = os.path.normcase(TEXTE["racine"]) != os.path.normcase(racine_de(TEXTE["chemin"]))
+            # le dossier n'est retenu que s'il a été imposé (--racine) : sinon textes.json décide au prochain lancement
+            json.dump({"lecture": TEXTE["chemin"], "racine": TEXTE["racine"] if impose else None, "date": maintenant()}, f, ensure_ascii=False, indent=1)
+        remplacer(tmp, ETAT)
+    except OSError as e:
+        journal(f"[textes] choix du texte pas retenu ({e})")
 
 
 def analyser_ligne(texte):
@@ -487,6 +626,31 @@ class Qualite:
         res["ecrit"] = True
         return res
 
+    def attendre_repos(self, delai):
+        """attend qu'aucune analyse ne tourne ni n'attende (delai secondes au plus) ; True si c'est le cas"""
+        fin = time.monotonic() + delai
+        with self.cond:
+            while self.en_cours or self.file:
+                reste = fin - time.monotonic()
+                if reste <= 0:
+                    return False
+                self.cond.wait(min(reste, 0.25))
+        return True
+
+    def changer(self, depot):
+        """passe au dossier de prises d'un autre texte (sans analyse en cours ni en file)"""
+        with self.cond:
+            if self.en_cours or self.file:
+                raise Refus(409, "une prise est en cours d'analyse : réessaie dans quelques secondes")
+            try:
+                self._ecrire_attente()   # les marques encore en mémoire vont dans l'ancien dossier
+            except (OSError, ValueError) as e:
+                journal(f"[qualité] marques en attente perdues au changement de texte ({e})")
+            self.attente, self.depot, self.cache, self.signature = {}, depot, None, None
+            self._relire()
+        if os.path.isfile(depot.chemin("index.json")):
+            self.ajouter(None)   # les prises de ce dossier pas encore contrôlées
+
     # -- file d'analyse
     def demarrer(self):
         with self.cond:
@@ -529,11 +693,14 @@ class Qualite:
 
     def _lancer(self, args, quoi):
         cmd = [self.python, "-I", "-X", "utf8", self.script, "--racine", self.depot.racine] + args
+        env = dict(os.environ)
+        if INSTANTANE and os.path.isfile(INSTANTANE):
+            env["PROMPTEUR_TEXTE"] = INSTANTANE   # lire_texte() de l'analyse : le texte ouvert, pas texte.js
         for essai in (1, 2):
             t0 = time.monotonic()
             try:
                 r = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                   cwd=os.path.dirname(self.script), timeout=DUREE_MAX_ANALYSE,
+                                   cwd=os.path.dirname(self.script), timeout=DUREE_MAX_ANALYSE, env=env,
                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             except subprocess.TimeoutExpired:
                 journal(f"[qualité] analyse abandonnée après {DUREE_MAX_ANALYSE} s ({quoi})")
@@ -616,6 +783,7 @@ class Prompteur(http.server.SimpleHTTPRequestHandler):
         if lg > MAX_ENVOI:
             raise Refus(413, "envoi trop gros (20 Mo au plus)")
         corps = self.rfile.read(lg)
+        self.corps_lu = True
         if len(corps) != lg:
             raise Refus(400, "corps incomplet")
         return corps
@@ -648,7 +816,20 @@ class Prompteur(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(corps)
 
+    def vider_corps(self):
+        """lit le corps d'une demande refusée avant de répondre : sinon le client voit la connexion coupée, pas le message"""
+        if self.command != "POST" or getattr(self, "corps_lu", False):
+            return
+        lg = self.headers.get("Content-Length")
+        if lg and lg.isdigit() and int(lg) <= MAX_ENVOI:
+            try:
+                self.rfile.read(int(lg))
+            except OSError:
+                pass
+        self.corps_lu = True
+
     def refuser(self, e):
+        self.vider_corps()
         self.log_message("refus %s : %s", e.code, e.message)
         self.envoyer_json({"erreur": e.message}, e.code)
 
@@ -677,6 +858,20 @@ class Prompteur(http.server.SimpleHTTPRequestHandler):
                 p = self.params()
                 b, l, k = self.p_bloc(p), self.p_entier(p, "ligne", 1, 999), self.p_entier(p, "k", 1, 9999)
                 return self.envoyer_fichier(self.depot.chemin(b, self.depot.nom_prise(b, l, k)), "audio/wav")
+            if chemin == "/texte.js":
+                if TEXTE is None:
+                    return super().do_GET()
+                corps = ("window.PROMPTEUR = " + json.dumps(TEXTE["donnees"], ensure_ascii=False, indent=1) + ";\n").encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/javascript; charset=utf-8")
+                self.send_header("Content-Length", str(len(corps)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(corps)
+                return
+            if chemin == "/textes":
+                ts = [{k: t[k] for k in ("id", "video", "nom", "dossier")} for t in textes_disponibles()]
+                return self.envoyer_json({"courant": TEXTE and TEXTE["lecture"], "textes": ts})
             if chemin == "/lexique":
                 corps = Lexique.json()
                 self.send_response(200)
@@ -707,10 +902,16 @@ class Prompteur(http.server.SimpleHTTPRequestHandler):
 
     # -- POST
     def do_POST(self):
+        self.corps_lu = False
         try:
             self.verifier_origine(True)
             chemin = urllib.parse.urlsplit(self.path).path
             p = self.params()
+            if chemin == "/texte":
+                return self.envoyer_json(self.changer_texte(p))
+            lu = urllib.parse.unquote(self.headers.get("X-Lecture") or "")
+            if lu and TEXTE is not None and lu != TEXTE["lecture"]:
+                raise Refus(409, f"la page montre un autre texte ({lu}) que celui du serveur ({TEXTE['lecture']}) : recharge-la (F5)")
             if chemin == "/prise":
                 return self.envoyer_json(self.nouvelle_prise(p))
             if chemin == "/choisir":
@@ -759,11 +960,36 @@ class Prompteur(http.server.SimpleHTTPRequestHandler):
             if a and os.path.isfile(d.chemin(f"{b}_moi.wav")):
                 blocs.setdefault(b, {"lignes": {}})["assemblage"] = a
         q, analyse = self.qualite.etat() if self.qualite else (None, {"active": False, "attente": []})
-        return {"racine": d.racine, "blocs": blocs, "modifications": mods["blocs"], "qualite": q, "analyse": analyse}
+        return {"racine": d.racine, "lecture": TEXTE and TEXTE["lecture"], "blocs": blocs, "modifications": mods["blocs"],
+                "qualite": q, "analyse": analyse}
+
+    def changer_texte(self, p):
+        """POST /texte : ouvre un autre texte de lecture et son dossier de prises"""
+        ident = p.get("lecture", "")
+        dispo = {t["id"]: t for t in textes_disponibles()}
+        if ident not in dispo:
+            raise Refus(404, "texte de lecture inconnu")
+        t = dispo[ident]
+        if TEXTE is None or ident != TEXTE["lecture"]:
+            donnees = charger_texte(t["chemin"])
+            if self.qualite and not self.qualite.attendre_repos(ATTENTE_ANALYSE):
+                raise Refus(409, f"une prise est encore en cours d'analyse après {ATTENTE_ANALYSE} s : réessaie dans quelques secondes")
+            with VERROU:   # aucune prise en cours d'écriture
+                depot = Depot(t["racine"])
+                if self.qualite:
+                    self.qualite.changer(depot)
+                Prompteur.depot = depot
+                installer_texte(t["chemin"], t["racine"], donnees)
+            sauver_etat()
+            journal(f"[textes] texte ouvert : {ident} ; prises dans {Prompteur.depot.racine}")
+        return {"lecture": TEXTE["lecture"], "racine": TEXTE["racine"], "dossier": ident_texte(TEXTE["racine"]),
+                "blocs": len(TEXTE["donnees"]["blocs"])}
 
     def nouvelle_prise(self, p):
         d = self.depot
         b, l = self.p_bloc(p), self.p_entier(p, "ligne", 1, 999)
+        if TEXTE is not None and b not in lire_texte():
+            raise Refus(409, f"le bloc {b} n'est pas dans le texte ouvert ({TEXTE['lecture']}) : recharge la page")
         ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
         if ctype not in ("audio/wav", "audio/x-wav", "audio/wave"):
             raise Refus(415, "type attendu : audio/wav")
@@ -777,6 +1003,7 @@ class Prompteur(http.server.SimpleHTTPRequestHandler):
             "transcription": self.entete_texte("X-Transcription"),
             "libre": self.entete_texte("X-Mode", 20) == "libre",
             "methode": self.entete_texte("X-Methode", 60),
+            "micro": self.entete_texte("X-Micro", 200),
             "date": maintenant(),
         }
         with VERROU:
@@ -792,9 +1019,10 @@ class Prompteur(http.server.SimpleHTTPRequestHandler):
                 f.write(corps)
             il.setdefault("prises", {})[str(k)] = meta
             d.ecrire_json("index.json", idx)
-        self.log_message("prise %s ligne %d p%d (%.2f s%s)", b, l, k, duree, ", libre" if meta["libre"] else "")
-        if self.qualite:
-            self.qualite.ajouter(f"{b}/{l}/{k}")   # analysée par le fil de travail, sans attendre ici
+            if self.qualite:
+                self.qualite.ajouter(f"{b}/{l}/{k}")   # en file sous le verrou : un changement de texte attend son analyse
+        self.log_message("prise %s ligne %d p%d (%.2f s%s%s)", b, l, k, duree, ", libre" if meta["libre"] else "",
+                         ", " + meta["micro"] if meta["micro"] else "")
         return {"bloc": b, "ligne": l, "k": k, "fichier": os.path.relpath(fichier, d.racine), **meta}
 
     def marquer_qualite(self, p):
@@ -920,7 +1148,9 @@ class Prompteur(http.server.SimpleHTTPRequestHandler):
 
 def main():
     ap = argparse.ArgumentParser(description="Serveur local du prompteur (prises de voix ligne par ligne).")
-    ap.add_argument("--racine", default=RACINE_DEFAUT, help="dossier des prises (défaut : %(default)s)")
+    ap.add_argument("--lecture", default="", help="texte de lecture (videos/<vidéo>/script/lecture_*.md) ; défaut : le dernier "
+                    "choisi dans la page, sinon les actes 0 et 1")
+    ap.add_argument("--racine", default="", help="dossier des prises (défaut : celui du texte, voir textes.json)")
     ap.add_argument("--port", type=int, default=8778)
     a = ap.parse_args()
     for flux in ("stdout", "stderr"):
@@ -932,7 +1162,29 @@ def main():
                 f.reconfigure(errors="replace")
             except Exception:
                 pass
-    Prompteur.depot = Depot(a.racine)
+    global INSTANTANE
+    INSTANTANE = os.path.join(tempfile.gettempdir(), f"prompteur_texte_{a.port}.json")
+    etat, retenir = lire_etat(), False
+    if a.lecture:
+        chemin, racine, retenir = os.path.abspath(a.lecture), a.racine, True
+    elif a.racine:
+        chemin, racine = LECTURE_DEFAUT, a.racine          # comme avant : les actes 0 et 1, dans ce dossier
+    elif etat and os.path.isfile(str(etat.get("lecture", ""))):
+        chemin, racine = etat["lecture"], etat.get("racine") or ""
+    else:
+        chemin, racine = LECTURE_DEFAUT, ""
+    racine = os.path.abspath(racine) if racine else racine_de(chemin)
+    try:
+        installer_texte(chemin, racine, charger_texte(chemin))
+    except Refus as e:
+        print(f"[serveur] {e.message}", file=sys.stderr)
+        if os.path.realpath(chemin) == os.path.realpath(LECTURE_DEFAUT) or a.lecture:
+            sys.exit(1)
+        chemin, racine = LECTURE_DEFAUT, racine_de(LECTURE_DEFAUT)   # le dernier texte choisi a disparu
+        installer_texte(chemin, racine, charger_texte(chemin))
+    if retenir:
+        sauver_etat()
+    Prompteur.depot = Depot(TEXTE["racine"])
     Prompteur.port = a.port
     python, origine = python_numpy()
     script = CONTROLE if os.path.isfile(CONTROLE) else None
@@ -948,6 +1200,7 @@ def main():
         print(f"[serveur] le port {a.port} est déjà pris ({e}). Un prompteur tourne sans doute déjà.", file=sys.stderr)
         sys.exit(1)
     print(f"Prompteur : http://127.0.0.1:{a.port}/prompteur.html")
+    print(f"Texte : {TEXTE['lecture']} ({len(TEXTE['donnees']['blocs'])} blocs) ; la page peut en changer (liste « Texte »)")
     print(f"Prises dans : {Prompteur.depot.racine}")
     if Prompteur.qualite.active:
         print(f"Contrôle des prises : chaque nouvelle prise est analysée en arrière-plan ({origine}).")

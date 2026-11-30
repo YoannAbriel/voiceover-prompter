@@ -1,0 +1,7 @@
+{
+ "_aide": "Dossier des prises de chaque texte de lecture, relatif au dossier de sa vidéo (videos/<vidéo>/). Clé : le nom du fichier (lecture_<nom>.md), ou son chemin depuis le studio (videos/<vidéo>/script/lecture_<nom>.md) pour viser un seul texte. Un chemin absolu est accepté. Texte absent d'ici : son/voix/<nom>. Relancer le serveur après une modification.",
+ "dossiers": {
+  "lecture_actes0-1.md": "son/voix/moi",
+  "lecture_test_micro.md": "son/voix/test_micro"
+ }
+}

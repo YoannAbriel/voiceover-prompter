@@ -5,3 +5,4 @@ texte.js
 __pycache__/
 *.pyc
 *.wav
+dernier_texte.json

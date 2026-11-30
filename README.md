@@ -6,21 +6,36 @@ Un prompteur qui **suit la voix** et **enregistre la voix off phrase par phrase*
 ```
 powershell -ExecutionPolicy Bypass -File lancer_prompteur.ps1 [-Lecture chemin\lecture.md] [-Racine dossier\des\prises]
 ```
-Le script prépare le texte (`prepare.py` lit un texte de lecture, `script/lecture_*.md`), démarre `serveur.py` sur **127.0.0.1:8778** dans une fenêtre réduite (la fermer arrête le serveur) et ouvre Chrome.
+Le script démarre `serveur.py` sur **127.0.0.1:8778** dans une fenêtre réduite (la fermer arrête le serveur) et ouvre Chrome. Le serveur lit lui-même le texte de lecture (`script/lecture_*.md`, avec `prepare.py`).
+- Sans option : le dernier texte choisi dans la page (liste « Texte »), sinon les actes 0 et 1.
+- `-Lecture` : ce texte, avec son dossier de prises (et il devient le texte retenu) ; `-Racine` impose un autre dossier de prises. `-Racine` seule : les actes 0 et 1, dans ce dossier (comme avant).
+- Si un serveur tourne déjà, `-Lecture` et `-Racine` sont ignorés : choisir le texte dans la page.
+
+### Un dossier de prises par texte
+| Texte de lecture (`videos/<vidéo>/script/`) | Dossier des prises (`videos/<vidéo>/`) |
+|---|---|
+| `lecture_actes0-1.md` | `son/voix/moi/` |
+| `lecture_test_micro.md` | `son/voix/test_micro/` |
+| tout autre `lecture_<nom>.md` | `son/voix/<nom>/` |
+
+La correspondance se règle dans `textes.json` (clé : le nom du fichier, ou son chemin depuis le studio pour viser un seul texte ; valeur : un chemin relatif au dossier de la vidéo, ou absolu). Relancer le serveur après l'avoir modifiée. Le texte choisi est retenu dans `dernier_texte.json` (local).
 Première installation : `python -I installer.py` télécharge la bibliothèque Vosk (5,8 Mo) et le modèle français (42 Mo), qui ne sont pas dans le dépôt.
 
-**Après une mise à jour du prompteur, fermer la fenêtre du serveur avant de relancer** : le script réutilise un serveur qui tourne déjà, et l'ancien serveur ne connaît pas les nouvelles adresses (`/lexique`, `manuel`). Recharger la page ne suffit pas.
+**Après une mise à jour du prompteur, fermer la fenêtre du serveur avant de relancer** : le script réutilise un serveur qui tourne déjà, et l'ancien serveur ne connaît pas les nouvelles adresses (`/lexique`, `manuel`, `/textes`, `/texte.js`). Recharger la page ne suffit pas.
 
 Le serveur fait contrôler chaque nouvelle prise, en arrière-plan, par `pipeline/son/controle_voix.py`. Ce script a besoin de numpy : le serveur prend le Python de la variable d'environnement `PROMPTEUR_PYTHON_NUMPY`, sinon celui de Blender 5.3. Sans lui, le prompteur marche comme avant, sans nouveaux drapeaux, et la fenêtre du serveur le dit.
 
 ## Utiliser
+0. **Texte** (liste en haut à gauche) : le texte à lire. En changer ouvre son dossier de prises (index, qualité, réécritures, analyse), puis la page se recharge. C'est refusé pendant l'écoute ou l'envoi d'une prise ; si une prise est en cours d'analyse, le serveur attend qu'elle finisse (20 s au plus).
+   - **Le micro** : son nom est affiché dans la barre (en vert quand il est ouvert) et **noté avec chaque prise** (`micro` dans `index.json`, et en petit dans la liste des prises ★, et à la réécoute), pour comparer deux micros à coup sûr.
 1. Choisir son micro dans la liste, puis **Espace** pour suivre la voix.
 2. Lire normalement : chaque ligne validée devient une prise, coupée sur les horaires des mots, en WAV mono 24 bits.
    - La reconnaissance n'écoute que les mots du texte (grammaire de Vosk, voir « Règles apprises ») ; `?grammaire=0` dans l'adresse la rend libre, pour comparer.
    - Si tu enchaînes sur la ligne suivante avant que la ligne soit validée, la coupe tombe quand même dans le blanc entre les deux phrases.
 3. Dans la marge : ▶ (ou **P**) réécouter, ⟲ (ou **R**) refaire la ligne, **⌫** refaire la ligne précédente, ★ (ou **C**) choisir la prise, ✎ (ou **E**) réécrire la ligne, ◉ (ou **L**) prise libre, sans vérifier les mots.
 4. Fin de bloc : **A** assemble les prises choisies en un fichier par bloc.
-5. **↓ ↑** une ligne affichée, **Maj+↓ ↑** une phrase, **PgDn PgUp** un bloc, **M** miroir, **+ −** taille.
+5. **↓ ↑** une ligne affichée, **Maj+↓ ↑** une phrase, **PgDn PgUp** un bloc, **Maj+PgDn** l'acte suivant, **Maj+PgUp** le début de l'acte (puis l'acte précédent), **M** miroir, **+ −** taille.
+   - La liste des blocs les groupe par acte (les titres « ## … » du texte de lecture : « Acte 1 : Le mur », « Test micro »), et le texte affiche le titre de chaque acte.
 6. **La molette** fait défiler la vue sans déplacer la position de lecture (la ligne de lecture pâlit). Un clic sur un mot repart de là ; sinon la vue revient sur la position dès qu'elle bouge (voix, flèches).
 7. **⚑ dans la marge** : le contrôle automatique signale la prise qui sert (la choisie, sinon la dernière). Rouge : à refaire (bord coupé, saturation, morceau de la ligne voisine, début ou fin manquants). Orange : à écouter.
    - Le survol donne les raisons. Un clic les affiche sous la ligne, avec ▶ écouter, ⟲ refaire et « ignorer ». Une prise ignorée le reste quand on recalcule. Pour la rétablir : « ⚑ ignoré » dans la liste des prises (★, sur une ligne qui en a plusieurs).
@@ -38,7 +53,7 @@ Au rechargement, la page reprend à la première ligne pas encore enregistrée.
 ## Fichiers produits (dans la racine des prises)
 - `<bloc>/<bloc>_lNN_pK.wav` : une prise par ligne (NN = numéro de ligne dans le bloc), K jamais réutilisé.
 - `<bloc>_moi.wav` : le bloc assemblé.
-- `index.json` : les prises, la prise choisie, le texte lu, la transcription Vosk, la méthode de coupe, les prises libres.
+- `index.json` : les prises, la prise choisie, le texte lu, la transcription Vosk, la méthode de coupe, le micro, les prises libres.
 - `modifications.json` : les lignes réécrites (origine, nouveau texte, historique). Elles sont à reporter dans le texte de référence après vérification des faits.
 - `qualite.json` : le contrôle de chaque prise (« refaire », « ecouter » ou « ok », raisons, mesures, « ignorée », « manuel »), écrit par `controle_voix.py`, par « ignorer » et par X (`manuel: true` : signalée à la main).
 
@@ -73,3 +88,9 @@ Le serveur n'écoute que sur 127.0.0.1, valide les noms de bloc et de ligne, ref
 - Le faux micro de Chrome rejoue le fichier en boucle ; `%noloop` après son chemin (`--use-file-for-fake-audio-capture=fichier.wav%noloop`) le joue une fois.
 - **Signalement à la main** : `POST /qualite?…&manuel=1|0`, mêmes règles que « ignorer » (rien n'est écrit pendant une analyse). Une prise pas encore contrôlée mais en file d'analyse garde sa marque en mémoire, et elle est écrite à la fin de son analyse ; sans contrôle possible (pas de numpy), le serveur refuse (404). `controle_voix.py` doit garder `manuel` quand il recalcule, comme `ignoree`.
 - Une transcription peut contenir `[unk]` : la grammaire a entendu quelque chose qui n'est pas dans le texte (un mot ajouté).
+- **Le texte ouvert vit dans le serveur** (en mémoire, servi en `/texte.js`), pas dans le fichier `texte.js` : plusieurs serveurs (celui de l'utilisateur, ceux des tests) ne se le volent pas. `texte.js` sur le disque reste celui de `prepare.py`, pour les outils lancés à la main (`nettoie_voix.py`, `transcrit_whisper.py`), qui lisent les actes 0 et 1 par défaut.
+  - L'analyse lancée par le serveur (`controle_voix.py`, qui lit le texte par `serveur.lire_texte()`) reçoit une copie du texte ouvert par la variable `PROMPTEUR_TEXTE` : les lignes voisines sont celles du bon texte.
+- **Ne jamais mélanger deux dossiers de prises** : toute écriture de la page porte l'identifiant de son texte (`X-Lecture`) ; le serveur refuse (409) si ce n'est plus le sien, et refuse une prise d'un bloc absent du texte ouvert. Une page restée ouverte sur l'ancien texte n'écrit donc jamais dans le nouveau dossier.
+  - La mise en file de l'analyse d'une nouvelle prise se fait sous le même verrou que l'écriture : un changement de texte attend son analyse.
+- **Un refus doit lire le corps de la demande avant de répondre** : sinon, pour une prise de quelques centaines de Ko, le client voit la connexion coupée (`ECONNRESET`, « Failed to fetch ») au lieu du message.
+- Variables pour les tests : `PROMPTEUR_TEXTES` (autre `textes.json`, pour des dossiers de prises copiés), `PROMPTEUR_ETAT` (autre `dernier_texte.json`), `PROMPTEUR_STUDIO` (dossier du studio, pour un serveur copié ailleurs). Le nom du faux micro de Chrome est « Fake Default Audio Input ».
