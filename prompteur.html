@@ -32,6 +32,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
 #scene { position: absolute; inset: 52px 0 96px 0; overflow: hidden; }
 #ligne-lecture { position: absolute; left: 0; right: 0; top: 30%; height: 0; border-top: 2px solid rgba(255,180,84,.35); z-index: 2; pointer-events: none; }
 #ligne-lecture::before { content: "▶"; position: absolute; left: 8px; top: -14px; color: var(--accent); font-size: 18px; }
+#scene.detachee #ligne-lecture { opacity: .3; }
 #texte { position: absolute; left: 0; right: 0; top: 0; padding: 0 8vw 70vh max(8vw, 210px); transition: transform .2s ease-out; will-change: transform; }
 .bloc { padding-top: 30vh; }
 .bloc-tete { font-size: 18px; color: var(--dim); margin-bottom: 18px; line-height: 1.4; }
@@ -114,7 +115,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
 </div>
 <div id="scene"><div id="ligne-lecture"></div><div id="texte"></div></div>
 <div id="aide">
-  <kbd>Espace</kbd> suivre ma voix / pause · <kbd>↓</kbd><kbd>↑</kbd> ligne affichée · <kbd>Maj</kbd>+<kbd>↓</kbd><kbd>↑</kbd> phrase entière · <kbd>PgDn</kbd><kbd>PgUp</kbd> bloc<br>
+  <kbd>Espace</kbd> suivre ma voix / pause · <kbd>↓</kbd><kbd>↑</kbd> ligne affichée · <kbd>Maj</kbd>+<kbd>↓</kbd><kbd>↑</kbd> phrase entière · <kbd>PgDn</kbd><kbd>PgUp</kbd> bloc · <kbd>molette</kbd> faire défiler (clic sur un mot pour repartir de là)<br>
   <kbd>P</kbd> réécouter la ligne · <kbd>R</kbd> refaire la ligne · <kbd>⌫</kbd> refaire la précédente · <kbd>C</kbd> changer de prise<br>
   <kbd>L</kbd> prise libre (sans suivi des mots ; <kbd>Espace</kbd>, <kbd>Entrée</kbd> ou 1,5 s de silence pour finir, <kbd>Échap</kbd> pour annuler) · <kbd>Maj</kbd>+<kbd>⌫</kbd> prise libre de la précédente<br>
   <kbd>E</kbd> réécrire la ligne (<kbd>Entrée</kbd> valide, <kbd>Échap</kbd> annule) · <kbd>A</kbd> assembler le bloc · <kbd>M</kbd> miroir · <kbd>+</kbd><kbd>−</kbd> taille · <kbd>H</kbd> cacher l'aide<br>
@@ -285,9 +286,28 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     var cible = mots[Math.min(pos, mots.length - 1)]; if (!cible) return;
     if (cible.L.ib !== courantBloc) { courantBloc = cible.L.ib; choix.value = courantBloc; majBlocEcoute(); }
     majFichier();
-    var y = relTop(cible.el) - scene.clientHeight * 0.30 - 8;
-    texte.style.transition = animer === false ? "none" : "";
-    texte.style.transform = "translateY(" + (-y) + "px)" + (scene.classList.contains("miroir") ? " scaleX(-1)" : "");
+    baseY = relTop(cible.el) - scene.clientHeight * 0.30 - 8; vue = 0; scene.classList.remove("detachee");
+    poser(animer === false ? "none" : "");
+  }
+  // La vue : baseY suit la position de lecture ; vue est le décalage de la molette, remis à zéro dès que la position bouge.
+  var baseY = 0, vue = 0, astuceMolette = false, mouvementReduit = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function poser(transition) {
+    texte.style.transition = transition;
+    texte.style.transform = "translateY(" + (-(baseY + vue)) + "px)" + (scene.classList.contains("miroir") ? " scaleX(-1)" : "");
+  }
+  // Molette : fait défiler la vue sans changer la position de lecture. Un clic sur un mot repart de là ;
+  // la vue revient sur la position dès que celle-ci bouge (voix, flèches, clic).
+  function molette(e) {
+    if (e.ctrlKey || !mots.length) return;
+    e.preventDefault();
+    var d = e.deltaY * (e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? scene.clientHeight * 0.8 : 1);
+    if (!d) return;
+    var h = scene.clientHeight * 0.30 + 8, minY = relTop(mots[0].el) - h, maxY = relTop(mots[mots.length - 1].el) - h;
+    vue = Math.max(minY, Math.min(maxY, baseY + vue + d)) - baseY;
+    var loin = Math.abs(vue) > 2;
+    scene.classList.toggle("detachee", loin);
+    poser(mouvementReduit ? "none" : "transform .12s ease-out");
+    if (loin && !astuceMolette) { astuceMolette = true; dire("Molette : la vue défile, ta position ne bouge pas. Clique sur un mot pour repartir de là ; sinon la vue revient sur ta position dès que tu reprends."); }
   }
   function majFichier() {
     var L = ligneCourante(); if (!L) return;
@@ -1243,6 +1263,11 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     else if (k === "+" || k === "=") { taille(6); }
     else if (k === "-") { taille(-6); }
   });
+  // Toute la page (aussi par-dessus l'aide), sauf les zones qui défilent elles-mêmes.
+  document.addEventListener("wheel", function (e) {
+    var t = e.target; if (t && t.closest && t.closest("#alerte, select, input, textarea")) return;
+    molette(e);
+  }, { passive: false });
   function ajusterScene() { scene.style.top = $("barre").offsetHeight + "px"; }
   window.addEventListener("resize", function () { ajusterScene(); afficher(false); });
   if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener("devicechange", listerMicros);

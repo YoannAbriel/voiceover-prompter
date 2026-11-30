@@ -15,6 +15,7 @@ Première installation : `python -I installer.py` télécharge la bibliothèque 
 3. Dans la marge : ▶ (ou **P**) réécouter, ⟲ (ou **R**) refaire la ligne, **⌫** refaire la ligne précédente, ★ (ou **C**) choisir la prise, ✎ (ou **E**) réécrire la ligne, ◉ (ou **L**) prise libre, sans vérifier les mots.
 4. Fin de bloc : **A** assemble les prises choisies en un fichier par bloc.
 5. **↓ ↑** une ligne affichée, **Maj+↓ ↑** une phrase, **PgDn PgUp** un bloc, **M** miroir, **+ −** taille.
+6. **La molette** fait défiler la vue sans déplacer la position de lecture (la ligne de lecture pâlit). Un clic sur un mot repart de là ; sinon la vue revient sur la position dès qu'elle bouge (voix, flèches).
 
 Au rechargement, la page reprend à la première ligne pas encore enregistrée.
 
