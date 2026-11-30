@@ -33,6 +33,11 @@ Points d'accès :
        X-Mode (« suivi » ou « libre »), X-Methode (comment la coupe a été trouvée), X-Micro (nom du micro),
        X-Perte-Ms (son perdu par la capture pendant la prise, en ms : « perte_ms » dans index.json)
        puis met l'analyse de la prise en file (voir plus bas) ; la réponse n'attend pas l'analyse
+  POST /prise2?bloc=…&ligne=…&k=…           deux micros : le même passage pris par le second micro, déjà aligné par la page ;
+                                            écrit <bloc>_lNN_pK_m2.wav à côté de la prise K, et ajoute à son entrée de
+                                            index.json : micro2, decalage_ms, correlation (en-têtes X-Micro, X-Decalage-Ms,
+                                            X-Correlation), perte2_ms (X-Perte-Ms). Ni analyse ni assemblage : le principal seul.
+                                            GET /prise?…&k=…&m=2 le rend.
   POST /choisir?bloc=…&ligne=…&prise=…      prise=0 : revenir à « la dernière »
   POST /assembler?bloc=…[&blanc=0.25&blanc_long=0.6]
                                             écrit <racine>/<bloc>_moi.wav (prises choisies, sinon les dernières)
@@ -187,6 +192,10 @@ class Depot:
     # -- prises sur le disque (elles font foi : un fichier effacé à la main disparaît de l'index)
     def nom_prise(self, bloc, ligne, k):
         return f"{bloc}_l{ligne:02d}_p{k}.wav"
+
+    def nom_prise2(self, bloc, ligne, k):
+        """la même prise par le second micro (deux micros) : jamais prise pour une prise (motif de prises_du_disque)"""
+        return f"{bloc}_l{ligne:02d}_p{k}_m2.wav"
 
     def prises_du_disque(self, bloc=None):
         """{bloc: {ligne: [k, ...]}} d'après les fichiers."""
@@ -858,7 +867,8 @@ class Prompteur(http.server.SimpleHTTPRequestHandler):
             if chemin == "/prise":
                 p = self.params()
                 b, l, k = self.p_bloc(p), self.p_entier(p, "ligne", 1, 999), self.p_entier(p, "k", 1, 9999)
-                return self.envoyer_fichier(self.depot.chemin(b, self.depot.nom_prise(b, l, k)), "audio/wav")
+                nom = self.depot.nom_prise2(b, l, k) if p.get("m") == "2" else self.depot.nom_prise(b, l, k)
+                return self.envoyer_fichier(self.depot.chemin(b, nom), "audio/wav")
             if chemin == "/texte.js":
                 if TEXTE is None:
                     return super().do_GET()
@@ -915,6 +925,8 @@ class Prompteur(http.server.SimpleHTTPRequestHandler):
                 raise Refus(409, f"la page montre un autre texte ({lu}) que celui du serveur ({TEXTE['lecture']}) : recharge-la (F5)")
             if chemin == "/prise":
                 return self.envoyer_json(self.nouvelle_prise(p))
+            if chemin == "/prise2":
+                return self.envoyer_json(self.prise_seconde(p))
             if chemin == "/choisir":
                 return self.envoyer_json(self.choisir(p))
             if chemin == "/assembler":
@@ -1030,6 +1042,43 @@ class Prompteur(http.server.SimpleHTTPRequestHandler):
         self.log_message("prise %s ligne %d p%d (%.2f s%s%s%s)", b, l, k, duree, ", libre" if meta["libre"] else "",
                          ", " + meta["micro"] if meta["micro"] else "", f", SON PERDU {perte} ms" if perte else "")
         return {"bloc": b, "ligne": l, "k": k, "fichier": os.path.relpath(fichier, d.racine), **meta}
+
+    def prise_seconde(self, p):
+        """POST /prise2 : la prise K du second micro (deux micros)"""
+        d = self.depot
+        b, l, k = self.p_bloc(p), self.p_entier(p, "ligne", 1, 999), self.p_entier(p, "k", 1, 9999)
+        ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if ctype not in ("audio/wav", "audio/x-wav", "audio/wave"):
+            raise Refus(415, "type attendu : audio/wav")
+        corps = self.lire_corps()
+        sr, _, brut = lire_wav(corps)
+
+        def nombre(nom, mini, maxi):
+            try:
+                v = float(self.headers.get(nom) or "nan")
+            except ValueError:
+                return None
+            return round(v, 3) if mini <= v <= maxi else None
+        meta2 = {"micro2": self.entete_texte("X-Micro", 200), "decalage_ms": nombre("X-Decalage-Ms", -10000, 10000),
+                 "correlation": nombre("X-Correlation", -1, 1), "perte2_ms": int(nombre("X-Perte-Ms", 0, 10 ** 6) or 0),
+                 "duree2": round(len(brut) / 3 / sr, 3)}
+        with VERROU:
+            if not os.path.isfile(d.chemin(b, d.nom_prise(b, l, k))):
+                raise Refus(404, f"prise principale introuvable : {b} ligne {l} p{k}")
+            idx = d.index()
+            e = idx["blocs"].get(b, {}).get("lignes", {}).get(str(l), {}).get("prises", {}).get(str(k))
+            if not isinstance(e, dict):
+                raise Refus(404, f"prise p{k} absente de index.json")
+            fichier = d.chemin(b, d.nom_prise2(b, l, k))
+            try:
+                with open(fichier, "xb") as f:
+                    f.write(corps)
+            except FileExistsError:
+                raise Refus(409, f"la prise p{k} du second micro existe déjà")
+            e.update(meta2)
+            d.ecrire_json("index.json", idx)
+        self.log_message("prise %s ligne %d p%d, 2e micro (%s, décalage %s ms, corrélation %s)", b, l, k, meta2["micro2"], meta2["decalage_ms"], meta2["correlation"])
+        return {"bloc": b, "ligne": l, "k": k, "fichier2": os.path.relpath(fichier, d.racine), **meta2}
 
     def marquer_qualite(self, p):
         b, l, k = self.p_bloc(p), self.p_entier(p, "ligne", 1, 999), self.p_entier(p, "prise", 1, 9999)

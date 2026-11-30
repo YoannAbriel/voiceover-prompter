@@ -16,7 +16,22 @@
 html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); font-family: "Segoe UI", system-ui, sans-serif; }
 #barre { position: fixed; inset: 0 0 auto 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px; background: var(--bar); border-bottom: 1px solid var(--line); font-size: 14px; }
 #barre button, #barre select, #barre input { background: #1d1d1d; color: var(--fg); border: 1px solid #333; border-radius: 4px; padding: 6px 10px; font: inherit; cursor: pointer; max-width: 30vw; }
-#barre select { max-width: 19vw; }
+#barre select { max-width: 12vw; }
+#barre #choix-texte { max-width: 8.5vw; } #barre #choix-micro { max-width: 11vw; } #barre #choix-micro2 { max-width: 9vw; }
+#barre { gap: 6px; }
+#etat { font-size: 13px; }
+/* menu « ⋯ » : ce qui sert moins (défilement à la voix, assemblage, blancs, miroir, taille) */
+.menu-plus { position: relative; display: inline-flex; }
+#menu-plus { position: absolute; top: calc(100% + 6px); left: 0; z-index: 8; display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 10px;
+  background: #161616; border: 1px solid #333; border-radius: 6px; box-shadow: 0 10px 28px rgba(0,0,0,.6); min-width: 270px; }
+#menu-plus[hidden] { display: none; }
+#menu-plus > button { text-align: left; max-width: none; }
+#menu-plus .groupe { justify-content: space-between; }
+#b-menu, #b-aide { min-width: 34px; font-weight: 700; }
+#etat .fleche, #fichier { display: none; }
+#perdu { color: var(--dim); font-size: 12.5px; }
+#perdu.oui { color: #ff7a66; font-weight: 600; }
+#perdu[hidden] { display: none; }
 #barre input { width: 4.6em; padding: 6px 4px; cursor: text; }
 #barre input[type="checkbox"] { width: auto; margin: 0 2px 0 0; cursor: pointer; accent-color: var(--accent); }
 #barre button:hover, #barre button:focus-visible, #barre select:focus-visible, #barre input:focus-visible { border-color: var(--accent); outline: none; }
@@ -29,7 +44,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
 #voyant.parle { background: var(--accent); box-shadow: 0 0 10px var(--accent); }
 #voyant.rec { background: var(--pause); box-shadow: 0 0 10px var(--pause); }
 #fichier { font-family: Consolas, monospace; color: var(--accent); }
-#micro-nom { color: #b9b3a8; padding: 3px 8px; border: 1px solid #333; border-radius: 4px; white-space: nowrap; max-width: 24vw; overflow: hidden; text-overflow: ellipsis; }
+#micro-nom { color: #b9b3a8; padding: 3px 8px; border: 1px solid #333; border-radius: 4px; white-space: nowrap; max-width: 12vw; overflow: hidden; text-overflow: ellipsis; }
 #micro-nom b { color: var(--fg); font-weight: 600; }
 #micro-nom.ouvert { border-color: var(--ok); }
 #micro-nom.ouvert b { color: var(--ok); }
@@ -41,7 +56,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
 .acte-tete { font-size: 15px; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); margin: 0 0 14px; }
 .sous .micro { color: #8b867d; font-size: 11.5px; }
 #progres { color: #b9b3a8; }
-#scene { position: absolute; inset: 52px 0 96px 0; overflow: hidden; }
+#scene { position: absolute; inset: 52px 0 58px 0; overflow: hidden; }
 #ligne-lecture { position: absolute; left: 0; right: 0; top: 30%; height: 0; border-top: 2px solid rgba(255,180,84,.35); z-index: 2; pointer-events: none; }
 #ligne-lecture::before { content: "▶"; position: absolute; left: 8px; top: -14px; color: var(--accent); font-size: 18px; }
 #scene.detachee #ligne-lecture { opacity: .3; }
@@ -71,8 +86,10 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
 .lig.muette .ligne { opacity: .8; }
 /* Marge */
 .marge { position: absolute; right: 100%; margin-right: 14px; top: calc(var(--taille) * .3); display: flex; gap: 3px; align-items: center; font-size: 14px; line-height: 1; white-space: nowrap; }
-.marge button { width: 27px; height: 27px; padding: 0; background: #161616; color: #b9b3a8; border: 1px solid #333; border-radius: 4px; font: inherit; font-size: 14px; cursor: pointer; opacity: .3; }
-.lig:hover .marge button, .lig.cour .marge button, .lig.faite .marge button.m-ecoute, .marge button:focus-visible { opacity: 1; }
+.marge button { width: 27px; height: 27px; padding: 0; background: #161616; color: #b9b3a8; border: 1px solid #333; border-radius: 4px; font: inherit; font-size: 14px; cursor: pointer; }
+/* en permanence : ✓ (prises) et ⚑ (contrôle) ; ▶ ⟲ ◉ ✎ ★ au survol de la ligne, sur la ligne courante, ou au clavier */
+.marge .m-ecoute, .marge .m-refaire, .marge .m-libre, .marge .m-modif, .marge .m-choix { visibility: hidden; }
+.lig:hover .marge button, .lig.cour .marge button, .marge:focus-within button { visibility: visible; }
 .marge button:hover, .marge button:focus-visible { border-color: var(--accent); color: var(--fg); outline: none; }
 .marge button:disabled { opacity: .12 !important; cursor: default; }
 .marge button[hidden] { display: none; }
@@ -113,16 +130,16 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
 .edition input { flex: 1 1 32ch; min-width: 20ch; font: inherit; font-size: calc(var(--taille) * .55); background: #111; color: var(--fg); border: 1px solid var(--accent); border-radius: 4px; padding: 6px 10px; }
 .apres { font-size: 16px; color: var(--dim); font-style: italic; margin-top: 10px; }
 /* Panneau de retour */
-#retour { position: fixed; left: 0; right: 0; bottom: 0; height: 96px; z-index: 5; background: var(--bar); border-top: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 260px) minmax(0, 1fr) minmax(0, 360px); gap: 16px; padding: 10px 14px; font-size: 13.5px; }
-#retour h3 { margin: 0 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: #8b867d; }
-#vu { height: 14px; background: #1c1c1c; border-radius: 3px; overflow: hidden; border: 1px solid #333; }
+#retour { position: fixed; left: 0; right: 0; bottom: 0; height: 58px; z-index: 5; background: var(--bar); border-top: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr) minmax(0, 420px); gap: 14px; padding: 7px 12px; font-size: 13px; align-items: start; }
+#retour h3 { display: none; }
+#vu { height: 10px; background: #1c1c1c; border-radius: 3px; overflow: hidden; border: 1px solid #333; }
 #vu i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, #2ecc71 0%, #2ecc71 70%, #ffb454 85%, #e0533d 100%); transition: width .06s linear; }
-#vu-info { margin-top: 6px; color: #b9b3a8; font-family: Consolas, monospace; font-size: 12px; }
-#entendu { color: var(--fg); font-size: 16px; line-height: 1.35; overflow: hidden; max-height: 62px; }
+#vu-info { margin-top: 5px; color: #b9b3a8; font-family: Consolas, monospace; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#entendu { color: var(--fg); font-size: 15px; line-height: 1.3; overflow: hidden; max-height: 40px; }
 #entendu .provisoire { color: #8b867d; }
-#alerte { color: #f0c27a; line-height: 1.4; overflow: auto; max-height: 76px; }
+#alerte { color: #f0c27a; line-height: 1.3; overflow-y: auto; overflow-x: hidden; overflow-wrap: anywhere; max-height: 44px; font-size: 12.5px; }
 #alerte.erreur { color: #ff7a66; }
-#aide { position: fixed; right: 12px; bottom: 104px; z-index: 5; font-size: 12.5px; color: #77736c; background: rgba(0,0,0,.72); padding: 8px 10px; border-radius: 4px; line-height: 1.7; max-width: 52ch; }
+#aide { position: fixed; right: 12px; bottom: 66px; z-index: 5; font-size: 12.5px; color: #77736c; background: rgba(0,0,0,.72); padding: 8px 10px; border-radius: 4px; line-height: 1.7; max-width: 52ch; }
 #aide[hidden] { display: none; }
 #aide kbd { font-family: Consolas, monospace; color: var(--fg); border: 1px solid #444; border-radius: 3px; padding: 0 4px; }
 @media (prefers-reduced-motion: reduce) { #texte { transition: none; } }
@@ -133,19 +150,22 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   <select id="choix-texte" aria-label="Texte de lecture" hidden></select>
   <select id="choix-bloc" aria-label="Bloc"></select>
   <select id="choix-micro" aria-label="Micro"><option value="">Micro : par défaut</option></select>
+  <select id="choix-micro2" aria-label="Second micro, enregistré en parallèle" title="Deux micros : celui-ci est enregistré en même temps que le premier, aligné sur lui, pour comparer la même prononciation (fichiers _m2.wav)"><option value="">2e micro : aucun</option></select>
   <button id="b-ecoute" type="button" title="Espace : suit ta voix et enregistre chaque ligne validée">Suivre ma voix</button>
-  <button id="b-auto" type="button" title="Défile quand tu parles, sans reconnaissance ni enregistrement">Défilement à la voix</button>
-  <button id="b-assembler" type="button" title="A : colle les prises choisies (sinon les dernières) de toutes les lignes du bloc">Assembler le bloc</button>
-  <button id="b-bloc-ecoute" type="button" title="Écouter le bloc assemblé" hidden>▶ bloc</button>
   <button id="b-revue" type="button" title="V : réécoute à la suite les prises signalées (Entrée bonne, X à refaire, → passer, ← précédente, Échap quitter)">Revue</button>
-  <label class="groupe" title="Revue de tout le bloc courant, prises « ok » comprises (Maj+V)"><input id="revue-bloc" type="checkbox"> tout le bloc</label>
-  <span class="groupe" title="Blancs entre les lignes à l'assemblage : après une ligne ordinaire, puis après une ligne qui finit par ‖">blancs
-    <input id="blanc" type="number" min="0" max="5" step="0.05" value="0.25" aria-label="Blanc entre deux lignes (s)">
-    <input id="blanc-long" type="number" min="0" max="10" step="0.05" value="0.6" aria-label="Blanc après une ligne qui finit par ‖ (s)"> s</span>
-  <button id="b-miroir" type="button" title="M">Miroir</button>
-  <button id="b-moins" type="button" title="-">A−</button>
-  <button id="b-plus" type="button" title="+">A+</button>
-  <span id="etat"><span id="micro-nom" title="Le micro qui enregistre : son nom est noté avec chaque prise">micro : <b>par défaut</b></span><span id="voyant" aria-hidden="true"></span><span id="msg">prêt</span><span id="progres"></span><span>→</span><span id="fichier"></span></span>
+  <span class="menu-plus"><button id="b-menu" type="button" title="Plus : défilement à la voix, assemblage, blancs, miroir, taille" aria-haspopup="true" aria-expanded="false">⋯</button>
+    <div id="menu-plus" hidden>
+      <button id="b-auto" type="button" title="Défile quand tu parles, sans reconnaissance ni enregistrement">Défilement à la voix</button>
+      <button id="b-assembler" type="button" title="A : colle les prises choisies (sinon les dernières) de toutes les lignes du bloc">Assembler le bloc (A)</button>
+      <button id="b-bloc-ecoute" type="button" title="Écouter le bloc assemblé" hidden>▶ bloc assemblé</button>
+      <label class="groupe" title="Revue de tout le bloc courant, prises « ok » comprises (Maj+V)"><span>revue de tout le bloc (Maj+V)</span><input id="revue-bloc" type="checkbox"></label>
+      <span class="groupe" title="Blancs entre les lignes à l'assemblage : après une ligne ordinaire, puis après une ligne qui finit par ‖">blancs
+        <span><input id="blanc" type="number" min="0" max="5" step="0.05" value="0.25" aria-label="Blanc entre deux lignes (s)">
+        <input id="blanc-long" type="number" min="0" max="10" step="0.05" value="0.6" aria-label="Blanc après une ligne qui finit par ‖ (s)"> s</span></span>
+      <span class="groupe"><button id="b-miroir" type="button" title="M">Miroir (M)</button><span><button id="b-moins" type="button" title="-">A−</button> <button id="b-plus" type="button" title="+">A+</button></span></span>
+    </div></span>
+  <button id="b-aide" type="button" title="Raccourcis clavier (H)" aria-pressed="false">?</button>
+  <span id="etat"><span id="micro-nom" title="Le micro qui enregistre : son nom est noté avec chaque prise">micro : <b>par défaut</b></span><span id="voyant" aria-hidden="true"></span><span id="msg">prêt</span><span id="perdu" class="perdu" hidden></span><span id="progres"></span><span class="fleche">→</span><span id="fichier"></span></span>
 </div>
 <div id="scene"><div id="ligne-lecture"></div><div id="texte"></div></div>
 <div id="aide">
@@ -172,7 +192,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   var blocs = DATA.blocs;
   var PARAMS = new URLSearchParams(location.search);
   var $ = function (id) { return document.getElementById(id); };
-  var texte = $("texte"), scene = $("scene"), choix = $("choix-bloc"), choixMicro = $("choix-micro");
+  var texte = $("texte"), scene = $("scene"), choix = $("choix-bloc"), choixMicro = $("choix-micro"), choixMicro2 = $("choix-micro2");
   var msg = $("msg"), voyant = $("voyant"), fichierEl = $("fichier"), alerte = $("alerte"), entendu = $("entendu"), progresEl = $("progres");
   var vuBar = document.querySelector("#vu i"), vuInfo = $("vu-info");
   var MOTS_VIDES = { "le":1,"la":1,"les":1,"de":1,"des":1,"du":1,"un":1,"une":1,"et":1,"a":1,"l":1,"d":1,"en":1,"il":1,"y":1,"on":1,"ce":1,"c":1,"que":1,"qui":1,"est":1,"au":1,"aux":1,"ne":1,"pas":1,"se":1,"s":1,"qu":1,"n":1,"j":1,"je":1,"vous":1,"nous":1,"son":1,"sa":1,"ses":1,"par":1,"pour":1,"plus":1,"dans":1,"sur":1 };
@@ -404,13 +424,14 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     var L = ligneCourante(); if (!L) return;
     if (libre) { fichierEl.textContent = "● prise libre " + nomPrise(libre.L, prochainK(libre.L)); }
     else fichierEl.textContent = L.muette ? L.id : nomPrise(L, prochainK(L));
+    $("etat").title = "Prochaine prise : " + fichierEl.textContent;
     majProgression();
   }
   function majProgression() {
     var b = blocs[courantBloc]; if (!b) return;
     var n = 0, f = 0;
     lignes.forEach(function (L) { if (L.ib === courantBloc && !L.muette) { n++; if (L.prises.length) f++; } });
-    var h = echapper(b.id) + " : " + f + "/" + n + " lignes";
+    var h = f + "/" + n + " lignes";   // (le bloc est dans sa liste, à gauche)
     if (qualiteVue) {
       var cb = compteSignalees(courantBloc), ct = compteSignalees(null);
       h += ' · ⚑\uFE0E <span class="q-refaire">' + cb.refaire + '</span> à refaire, <span class="q-ecouter">' + cb.ecouter + "</span> à écouter" +
@@ -533,13 +554,18 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   function listerMicros() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return Promise.resolve();
     return navigator.mediaDevices.enumerateDevices().then(function (ds) {
-      var garde = choixMicro.value; choixMicro.innerHTML = "";
+      var garde = choixMicro.value || memoire("micro"), garde2 = choixMicro2.value || memoire("micro2");
+      choixMicro.innerHTML = ""; choixMicro2.innerHTML = '<option value="">2e micro : aucun</option>';
       ds.filter(function (d) { return d.kind === "audioinput"; }).forEach(function (d, i) {
         var o = document.createElement("option"); o.value = d.deviceId; o.textContent = "Micro : " + (d.label || ("micro " + (i + 1)));
         choixMicro.appendChild(o);
+        if (d.deviceId !== "default" && d.deviceId !== "communications") {
+          var o2 = document.createElement("option"); o2.value = d.deviceId; o2.textContent = "2e micro : " + (d.label || ("micro " + (i + 1))); choixMicro2.appendChild(o2);
+        }
       });
       if (!choixMicro.options.length) { choixMicro.innerHTML = '<option value="">Micro : aucun trouvé</option>'; }
-      if (garde) choixMicro.value = garde;
+      if (garde && [].some.call(choixMicro.options, function (o) { return o.value === garde; })) choixMicro.value = garde;
+      choixMicro2.value = garde2 && [].some.call(choixMicro2.options, function (o) { return o.value === garde2; }) ? garde2 : "";
       majMicroNom();
     });
   }
@@ -584,6 +610,15 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   }
   // Le nom du micro, bien visible : celui qui est ouvert (vert), sinon celui choisi dans la liste. Noté avec chaque prise.
   function nomMicro(l) { return String(l || "").replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)\s*$/i, "").trim(); }
+  // le choix des micros, retenu dans ce navigateur (commodité : sans stockage, on repart du micro par défaut)
+  function memoire(cle, v) {
+    try { if (v === undefined) return localStorage.getItem("prompteur." + cle) || ""; localStorage.setItem("prompteur." + cle, v || ""); } catch (e) {}
+    return "";
+  }
+  function labelSecond() {
+    var m2 = session && session.m2, o = choixMicro2.options[choixMicro2.selectedIndex];
+    return m2 ? m2.label : (o && o.value ? o.textContent.replace(/^2e micro : /, "") : "");
+  }
   function labelMicro() {
     var piste = micro.flux && micro.flux.getAudioTracks()[0], o = choixMicro.options[choixMicro.selectedIndex];
     return piste ? piste.label : (o && o.value ? o.textContent.replace(/^Micro : /, "") : "");
@@ -591,7 +626,9 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   function majMicroNom() {
     var el = $("micro-nom"), piste = micro.flux && micro.flux.getAudioTracks()[0];
     var nom = nomMicro(labelMicro()) || "par défaut", att = microAttendu(courantBloc), faux = !!att && !microOk();
-    el.innerHTML = (piste ? "micro ouvert : " : "micro : ") + "<b>" + echapper(nom) + "</b>" + (att ? " · ce bloc : <b>" + echapper(att) + "</b>" : "");
+    var nom2 = nomMicro(labelSecond());
+    el.innerHTML = (piste ? "micro ouvert : " : "micro : ") + "<b>" + echapper(nom) + "</b>" + (nom2 ? " + 2e : <b>" + echapper(nom2) + "</b>" : "") +
+                   (att ? " · ce bloc : <b>" + echapper(att) + "</b>" : "");
     el.classList.toggle("ouvert", !!piste && !faux);
     el.classList.toggle("faux", faux);
     el.title = (piste ? "Micro ouvert : " + piste.label : "Micro choisi : " + nom) + ". Son nom est noté avec chaque prise (index.json)." +
@@ -603,13 +640,28 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   var confirmeMicro = null, demandeMicro = null;
   function microAttendu(ib) { var b = blocs[ib], m = b && /\bmicro\s+([A-Za-z0-9][\w-]*)/i.exec(b.titre || ""); return m ? m[1] : null; }
   function microOk() {
-    var att = microAttendu(courantBloc), l = labelMicro();
-    return !att || !l || l.toUpperCase().indexOf(att.toUpperCase()) >= 0 || (confirmeMicro === courantBloc);
+    var att = microAttendu(courantBloc), l = labelMicro(), l2 = labelSecond(), A = att && att.toUpperCase();
+    return !att || !l || l.toUpperCase().indexOf(A) >= 0 || (!!l2 && l2.toUpperCase().indexOf(A) >= 0) || (confirmeMicro === courantBloc);
+  }
+  // les micros nommés par les autres blocs du texte (test de micro : A50, DJI)
+  function autresMicros(att) {
+    var vus = {}; blocs.forEach(function (b, ib) { var m = microAttendu(ib); if (m && m.toUpperCase() !== String(att).toUpperCase()) vus[m] = 1; });
+    return Object.keys(vus);
+  }
+  // conseil : avec les deux micros branchés, une seule lecture enregistre les deux
+  function conseilDeux(att) {
+    if (labelSecond()) return "";
+    var autre = autresMicros(att).filter(function (m) { return optionMicro(m); })[0];
+    return autre ? " Les deux micros sont branchés : choisis « " + autre + " » en « 2e micro », une seule lecture enregistre les deux (" + blocs[courantBloc].id + " suffit)." : "";
   }
   function optionMicro(att) { return [].filter.call(choixMicro.options, function (o) { return o.value && o.textContent.toUpperCase().indexOf(att.toUpperCase()) >= 0; })[0] || null; }
   function verifierMicroBloc() {
     majMicroNom();
     var att = microAttendu(courantBloc), b = blocs[courantBloc];
+    if (att && labelSecond() && microOk() && labelMicro().toUpperCase().indexOf(att.toUpperCase()) < 0) {
+      dire("Deux micros : le " + att + " est enregistré en second. Une seule lecture suffit pour comparer : tu n'as pas besoin de lire " + b.id + " à part.");
+      return;
+    }
     if (!att || microOk()) return;
     var opt = optionMicro(att), actuel = nomMicro(labelMicro());
     if (ecoute) {
@@ -618,9 +670,9 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
            (opt ? " et choisi « " + nomMicro(opt.textContent.replace(/^Micro : /, "")) + " » dans la liste. Espace pour reprendre." : ". Choisis le " + att + " dans la liste « Micro », puis Espace (ou Espace deux fois pour garder celui-ci)."), true);
     } else if (opt) {
       choixMicro.value = opt.value; majMicroNom();
-      dire(b.id + " est pour le micro " + att + " : je l'ai choisi dans la liste « Micro » (" + nomMicro(opt.textContent.replace(/^Micro : /, "")) + ").");
+      dire(b.id + " est pour le micro " + att + " : je l'ai choisi dans la liste « Micro » (" + nomMicro(opt.textContent.replace(/^Micro : /, "")) + ")." + conseilDeux(att));
     } else {
-      dire("⚠ " + b.id + " est pour le micro " + att + ", et le micro choisi est « " + actuel + " ». Choisis le " + att + " dans la liste « Micro » avant d'enregistrer.", true);
+      dire("⚠ " + b.id + " est pour le micro " + att + ", et le micro choisi est « " + actuel + " ». Choisis le " + att + " dans la liste « Micro » avant d'enregistrer." + conseilDeux(att), true);
     }
   }
   var silenceDepuis = 0;
@@ -654,7 +706,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   // Vosk reçoit exactement les mêmes échantillons : ses horaires de mots (en secondes) donnent donc des positions exactes.
   var rec = null;
   function creerEnregistreur(sr) {
-    var r = { sr: sr, n: 0, morceaux: [], garde: 180, pertes: [], perduN: 0, doublons: 0, capture: "", borne: 0, finPrec: 0, file: [], plancher: -60, derniereVoix: -1e12,
+    var r = { sr: sr, n: 0, morceaux: [], garde: 180, pertes: [], perduN: 0, doublons: 0, capture: "", ancres: [], borne: 0, finPrec: 0, file: [], plancher: -60, derniereVoix: -1e12,
               finalA: null, lecture: false, journal: [], tempsMots: [], dernierFinalN: -1, enonceDebut: 0, envois: [], reco: null, demandeA: -1 };
     r.debutDispo = function () { return r.morceaux.length ? r.morceaux[0].d : r.n; };
     r.extraire = function (a, b) {
@@ -1071,8 +1123,10 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     while (r.envois.length) {
       var p = r.envois[0];
       if (!forcer && r.dernierFinalN < p.finS && r.n < p.limite) return;
+      if (!forcer && attendSecond(r, p.finS) && r.n < p.limite) return;
       r.envois.shift();
       p.info.transcription = transcription(r, p.debutS, p.finS);
+      p.info.second = fenetreSecond(r.sess, p.debutS, p.finS);
       envoyerPrise(p.L, p.x, r.sr, p.info, true);
     }
   }
@@ -1137,9 +1191,10 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
               "X-Perte-Ms": String(Math.max(0, Math.round(info.perte_ms || 0))) };
     return requete("POST", "/prise?bloc=" + encodeURIComponent(L.id) + "&ligne=" + L.num, blob, h).then(function (j) {
       L.attente = Math.max(0, L.attente - 1);
-      L.prises.push({ k: j.k, duree: j.duree, libre: j.libre, transcription: j.transcription, texte: j.texte, methode: j.methode, micro: j.micro, perte_ms: j.perte_ms });
+      L.prises.push({ k: j.k, duree: j.duree, libre: j.libre, transcription: j.transcription, texte: j.texte, methode: j.methode, micro: j.micro, perte_ms: j.perte_ms, micro2: null });
       if (analyse.active) L.analyseK = j.k;   // le drapeau d'une autre prise disparaît : « analyse… » en attendant
       DEBUG.prises.push(j); majLigne(L); majFichier();
+      if (info.second) envoyerSecond(L, j.k, x, info.second);
       suivreAnalyse(L, j.k);
       dire("✓ " + L.id + ", ligne " + L.num + " : prise p" + j.k + " enregistrée (" + fr(j.duree, 2) + " s" + (j.libre ? ", libre" : "") + ")." +
            (j.perte_ms > 0 ? " Attention : " + j.perte_ms + " ms de son perdu dans cette prise, refais-la." : "") +
@@ -1163,17 +1218,19 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   lecteur.addEventListener("playing", function () { if (rec) rec.lecture = true; });
   lecteur.addEventListener("ended", finLecture); lecteur.addEventListener("pause", finLecture); lecteur.addEventListener("error", finLecture);
   function priseAJouer(L) { if (!L.prises.length) return null; if (L.choisie && L.prises.some(function (p) { return p.k === L.choisie; })) return L.choisie; return L.prises[L.prises.length - 1].k; }
-  function jouer(L, k) {
+  function jouer(L, k, m) {
     if (!L) return;
     k = k || priseAJouer(L);
     if (!k) { dire("Pas encore de prise pour " + L.id + ", ligne " + L.num + "."); return; }
-    if (lecteurLigne === L && !lecteur.paused && lecteur.dataset.k == k) { lecteur.pause(); return; }
+    if (lecteurLigne === L && !lecteur.paused && lecteur.dataset.k == k + (m === 2 ? "/2" : "")) { lecteur.pause(); return; }
     if (rec) { rec.lecture = true; rec.file.forEach(function (c) { c.limite = Math.max(c.V + MARGE_FIN * rec.sr, Math.min(c.limite, rec.n)); }); }
-    lecteurLigne = L; lecteur.dataset.k = k; derniereJouee = L;
-    lecteur.src = "/prise?bloc=" + encodeURIComponent(L.id) + "&ligne=" + L.num + "&k=" + k;
+    lecteurLigne = L; lecteur.dataset.k = k + (m === 2 ? "/2" : ""); derniereJouee = L;
+    lecteur.src = "/prise?bloc=" + encodeURIComponent(L.id) + "&ligne=" + L.num + "&k=" + k + (m === 2 ? "&m=2" : "");
     lecteur.play().catch(function (e) { finLecture(); dire("Lecture impossible : " + e.message, true); });
     var pm = L.prises.filter(function (p) { return p.k === k; })[0];
-    dire("▶ " + L.id + ", ligne " + L.num + ", prise p" + k + (L.choisie === k ? " (choisie)" : "") + (pm && pm.micro ? " · micro : " + nomMicro(pm.micro) : ""));
+    dire("▶ " + L.id + ", ligne " + L.num + ", prise p" + k + (m === 2 ? " · 2e micro" : "") + (L.choisie === k ? " (choisie)" : "") +
+         (m === 2 ? (pm && pm.micro2 ? " : " + nomMicro(pm.micro2) + " (décalage " + fr(pm.decalage_ms, 1) + " ms, corrélation " + fr(pm.correlation, 2) + ")" : "")
+                  : (pm && pm.micro ? " · micro : " + nomMicro(pm.micro) : "")));
   }
   function choisir(L, k) {
     return requete("POST", "/choisir?bloc=" + encodeURIComponent(L.id) + "&ligne=" + L.num + "&prise=" + (k || 0)).then(function (j) {
@@ -1202,9 +1259,11 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
       }
       d.innerHTML = '<button type="button" class="pj">▶ p' + p.k + (p.duree ? " · " + fr(p.duree) + " s" : "") + "</button>" +
         '<button type="button" class="pc" title="Choisir cette prise">' + (p.k === L.choisie ? "★ choisie" : "★") + "</button>" +
-        qm + (p.micro ? '<span class="micro" title="Micro : ' + echapper(p.micro) + '">' + echapper(nomMicro(p.micro)) + "</span>" : "") + (p.libre ? '<span class="tag">libre</span>' : "") + (vieux ? '<span class="vieux" title="' + echapper(p.texte) + '">ancien texte</span>' : "");
+        qm + (p.micro ? '<span class="micro" title="Micro : ' + echapper(p.micro) + '">' + echapper(nomMicro(p.micro)) + "</span>" : "") +
+        (p.micro2 ? '<button type="button" class="pj2" title="2e micro : ' + echapper(p.micro2) + ", décalage " + fr(p.decalage_ms || 0, 1) + " ms, corrélation " + fr(p.correlation || 0, 2) + '">▶ 2e</button><span class="micro">' + echapper(nomMicro(p.micro2)) + "</span>" : "") + (p.libre ? '<span class="tag">libre</span>' : "") + (vieux ? '<span class="vieux" title="' + echapper(p.texte) + '">ancien texte</span>' : "");
       d.title = p.transcription ? "Entendu : " + p.transcription : "";
       d.querySelector(".pj").onclick = function () { jouer(L, p.k); };
+      var b2 = d.querySelector(".pj2"); if (b2) b2.onclick = function () { jouer(L, p.k, 2); };
       d.querySelector(".pc").onclick = function () { choisir(L, p.k === L.choisie ? 0 : p.k); };
       var bq = d.querySelector("button.pq"); if (bq) bq.onclick = function () { ignorerPrise(L, p.k, false); };
       L.sous.appendChild(d);
@@ -1518,7 +1577,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
       DEBUG.coupes.push({ bloc: lb.L.id, ligne: lb.L.num, regle: "libre", raison: raison, debut: debutS / sr, fin: finS / sr, duree: (finS - debutS) / sr, seuil: +thr.toFixed(1), methode: "libre" });
       libre = null; lb.L.el.classList.remove("libre");
       lb.L.lecture.validee = true; majLigne(lb.L);
-      envoyerPrise(lb.L, morceau, sr, { mode: "libre", methode: "libre-" + raison, transcription: trans.join(" "), texte: lb.L.texte, micro: r.micro, perte_ms: perteDans(r, debutS, finS) });
+      envoyerPrise(lb.L, morceau, sr, { mode: "libre", methode: "libre-" + raison, transcription: trans.join(" "), texte: lb.L.texte, micro: r.micro, perte_ms: perteDans(r, debutS, finS), second: fenetreSecond(r.sess, debutS, finS) });
       var suite = prochaineNonFaite(lb.L);
       if (suite) { reinitLecture(suite); allerA(suite.premierReel, true, false); } else afficher(true);
       if (!lb.etaitEcoute) arreterReco();
@@ -1670,8 +1729,10 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
                  lot: [], lotN: 0, t0: performance.now() };
     var piste = m.flux && m.flux.getAudioTracks()[0]; sess.rec.micro = (piste && piste.label) || "";
     if (avecVosk) attacherReco(sess);
+    sess.rec.sess = sess;
     if (window.MediaStreamTrackProcessor && PARAMS.get("capture") !== "worklet") capturePiste(sess, piste);
     else captureWorklet(sess, m);
+    if (choixMicro2.value) ouvrirSecond(sess);
     return sess;
   }
   // ---- Capture sans perte (30/11/2026) ----
@@ -1682,14 +1743,20 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   // fil principal est pris, et chacune porte son horodatage. Un trou dans les horodatages = du son perdu : il est compté,
   // et remplacé par autant de silence pour que les positions des coupes restent justes.
   function capturePiste(sess, piste) {
-    var r = sess.rec, attendu = null, tmp = null;
-    var lecteur = sess.lecteur = new MediaStreamTrackProcessor({ track: piste, maxBufferSize: 3000 }).readable.getReader();
-    r.capture = "piste";
+    sess.rec.capture = "piste";
+    lirePiste(piste, sess, sess.rec, function (x) { injecter(sess, x); }, function (n) { perteSon(sess, n); });
+  }
+  // Lit une piste de micro, trame par trame : surTrame(x, mono), surTrou(n échantillons perdus). Garde pour chaque trame
+  // l'indice de son premier échantillon et son horodatage (r.ancres) : avec deux micros, c'est ce qui relie les deux flux.
+  function lirePiste(piste, cap, r, surTrame, surTrou) {
+    var attendu = null, tmp = null;
+    var lecteur = cap.lecteur = new MediaStreamTrackProcessor({ track: piste, maxBufferSize: 3000 }).readable.getReader();
+    var sess = cap;
     var lire = function () {
       lecteur.read().then(function (o) {
         if (o.done || sess.fini) return;
         var ad = o.value, n = ad.numberOfFrames, nc = ad.numberOfChannels, frAd = ad.sampleRate, x = new Float32Array(n);
-        if (!r.n && !sess.lotN && ad.sampleRate !== r.sr) r.sr = ad.sampleRate;   // la fréquence réelle de la piste
+        if (!r.ancres.length && ad.sampleRate !== r.sr) r.sr = ad.sampleRate;   // la fréquence réelle de la piste
         ad.copyTo(x, { planeIndex: 0, format: "f32-planar" });
         if (nc > 1) {   // mono : la moyenne des canaux, comme le faisait Web Audio
           tmp = tmp && tmp.length === n ? tmp : new Float32Array(n);
@@ -1699,15 +1766,103 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
         var ts = ad.timestamp; ad.close();
         if (attendu != null) {
           var ecart = Math.round((ts - attendu) / 1e6 * r.sr);
-          if (ecart > n / 2) { perteSon(sess, ecart); }              // trou : son perdu avant nous
+          if (ecart > n / 2) { surTrou(ecart); }                      // trou : son perdu avant nous
           else if (ecart < -n / 2) { r.doublons += n; lire(); return; }   // trame déjà reçue : ignorée
         }
         attendu = ts + n / frAd * 1e6;   // (lu avant close() : après, AudioData ne dit plus rien)
-        injecter(sess, x);
+        r.ancres.push({ n: r.n + (cap.lotN || 0) - (cap.decalTest || 0), ts: ts });
+        if (r.ancres.length > 30000) r.ancres.splice(0, 10000);
+        surTrame(x);
         lire();
       }).catch(function (e) { if (!sess.fini) { DEBUG.erreurs.push("capture : " + e); dire("La capture du micro s'est arrêtée (" + e.message + ") : Espace deux fois pour relancer.", true); } });
     };
     lire();
+  }
+  // ---- Deux micros : le second est enregistré en parallèle, sans Vosk, avec la même capture sans perte ----
+  // Chaque prise du principal est retrouvée dans son flux : les horodatages des trames donnent la position attendue,
+  // la corrélation croisée (±300 ms) la position exacte. Les deux périphériques n'ont ni la même latence ni la même
+  // horloge : l'alignement se refait à chaque prise, la dérive ne s'accumule donc pas.
+  function stocker(r, x) {
+    r.morceaux.push({ d: r.n, x: x }); r.n += x.length;
+    while (r.morceaux.length && r.morceaux[0].d + r.morceaux[0].x.length < r.n - r.garde * r.sr) r.morceaux.shift();
+  }
+  function ouvrirSecond(sess) {
+    var id = choixMicro2.value; if (!id) return;
+    var p1 = sess.micro.flux && sess.micro.flux.getAudioTracks()[0];
+    if (sess.rec.capture !== "piste") { dire("Le 2e micro demande la capture par la piste (pas la capture de secours) : j'enregistre seulement le premier.", true); return; }
+    var filtres = PARAMS.get("filtres") === "1";
+    navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: id }, echoCancellation: filtres, noiseSuppression: filtres, autoGainControl: filtres, sampleRate: { ideal: 48000 } } }).then(function (s) {
+      var piste = s.getAudioTracks()[0];
+      if (sess.fini || session !== sess) { s.getTracks().forEach(function (t) { t.stop(); }); return; }
+      if (p1 && piste.getSettings().groupId && piste.getSettings().groupId === p1.getSettings().groupId && piste.label === p1.label) {
+        s.getTracks().forEach(function (t) { t.stop(); });
+        dire("Le 2e micro est le même que le premier : je ne l'enregistre pas en double. Choisis un autre « 2e micro ».", true); return;
+      }
+      var fr2 = piste.getSettings().sampleRate || 48000;
+      var m2 = sess.m2 = { flux: s, label: piste.label, rec: creerEnregistreur(fr2), fini: false, lecteur: null, decalTest: 0 };
+      m2.rec.micro = piste.label; m2.rec.capture = "piste";
+      lirePiste(piste, m2, m2.rec, function (x) { stocker(m2.rec, x); }, function (n) {
+        m2.rec.pertes.push({ n: m2.rec.n, len: n }); m2.rec.perduN += n; stocker(m2.rec, new Float32Array(n));
+      });
+      majMicroNom(); majPerte(sess);
+      if (!microOk()) setTimeout(verifierMicroBloc, 0);
+    }).catch(function (e) { dire("Le 2e micro n'a pas pu s'ouvrir (" + (e.name || e.message) + ") : j'enregistre seulement le premier.", true); });
+  }
+  function fermerSecond(sess) {
+    var m2 = sess && sess.m2; if (!m2) return;
+    m2.fini = true; try { m2.lecteur.cancel(); } catch (e) {}
+    m2.flux.getTracks().forEach(function (t) { t.stop(); });
+  }
+  function rangAvant(a, v, k) { var lo = 0, hi = a.length - 1, r = -1; while (lo <= hi) { var mi = (lo + hi) >> 1; if (a[mi][k] <= v) { r = mi; lo = mi + 1; } else hi = mi - 1; } return r; }
+  function instantDe(r, n) { var i = rangAvant(r.ancres, n, "n"); if (i < 0) i = 0; var a = r.ancres[i]; return a ? a.ts + (n - a.n) / r.sr * 1e6 : null; }
+  function indiceDe(r, ts) { var i = rangAvant(r.ancres, ts, "ts"); if (i < 0) i = 0; var a = r.ancres[i]; return a ? a.n + (ts - a.ts) * r.sr / 1e6 : null; }
+  var RAYON2 = 0.3;   // secondes : recherche de l'alignement autour de la position attendue
+  // le passage du second micro qui contient la prise [debutS, finS] du principal (avec la marge de recherche)
+  function fenetreSecond(sess, debutS, finS) {
+    var m2 = sess && sess.m2, r = sess && sess.rec;
+    if (!m2 || !m2.rec.ancres.length || !r.ancres.length) return null;
+    var r2 = m2.rec, i0 = indiceDe(r2, instantDe(r, debutS)), i1 = indiceDe(r2, instantDe(r, finS)), marge = (RAYON2 + 0.05) * r2.sr;
+    var a2 = Math.floor(i0 - marge), b2 = Math.ceil(i1 + marge), deb = Math.max(a2, r2.debutDispo());
+    if (b2 <= deb) return null;
+    return { x: r2.extraire(a2, b2), sr: r2.sr, centre: i0 - deb, label: m2.label, perte_ms: perteDans(r2, Math.round(i0), Math.round(i1)) };
+  }
+  function attendSecond(r, finS) {   // le second micro n'a pas encore reçu la fin de la prise (sa latence)
+    var m2 = r.sess && r.sess.m2; if (!m2 || m2.fini || !m2.rec.ancres.length || !r.ancres.length) return false;
+    return m2.rec.n < indiceDe(m2.rec, instantDe(r, finS)) + (RAYON2 + 0.05) * m2.rec.sr;
+  }
+  function decimer(x, D) { var n = Math.floor(x.length / D), y = new Float32Array(n); for (var i = 0; i < n; i++) { var s = 0; for (var k = i * D; k < i * D + D; k++) s += x[k]; y[i] = s / D; } return y; }
+  function ncc(a, b, lag) {   // corrélation normalisée de a avec b décalé de lag (b[lag + i] face à a[i])
+    var sab = 0, saa = 0, sbb = 0;
+    for (var i = 0, n = a.length; i < n; i++) { var j = lag + i, v = j >= 0 && j < b.length ? b[j] : 0; sab += a[i] * v; saa += a[i] * a[i]; sbb += v * v; }
+    return sab / Math.sqrt(saa * sbb + 1e-30);
+  }
+  // Où commence y (prise du principal) dans z (passage du second), autour de centre ? Grossier au 1/16, puis à l'échantillon.
+  // Le signe compte peu (deux micros peuvent être de polarité opposée) : on cherche le plus grand |corrélation|.
+  function aligner(y, z, centre, rayon) {
+    var Lg = Math.min(y.length, 8 * FREQ_PRISE), o = Math.floor((y.length - Lg) / 2), yy = y.subarray(o, o + Lg);
+    var D = 16, yd = decimer(yy, D), zd = decimer(z, D), c0 = Math.round((centre + o) / D), Rg = Math.ceil(rayon / D) + 2, best = -1, bl = c0;
+    for (var lag = c0 - Rg; lag <= c0 + Rg; lag++) { var s = Math.abs(ncc(yd, zd, lag)); if (s > best) { best = s; bl = lag; } }
+    var bestF = -1, blF = bl * D, sF = 0;
+    for (var l2 = bl * D - 2 * D; l2 <= bl * D + 2 * D; l2++) { var s2 = ncc(yy, z, l2); if (Math.abs(s2) > bestF) { bestF = Math.abs(s2); blF = l2; sF = s2; } }
+    return { debut: blF - o, score: sF };
+  }
+  function envoyerSecond(L, k, y, f) {
+    return en48k(f.x, f.sr).then(function (z) {
+      var centre = f.centre * FREQ_PRISE / f.sr, al = aligner(y, z, Math.round(centre), Math.round(RAYON2 * FREQ_PRISE));
+      var seg = new Float32Array(y.length), a = al.debut;
+      seg.set(z.subarray(Math.max(0, a), Math.max(0, Math.min(z.length, a + y.length))), Math.max(0, -a));
+      fondu(seg, FREQ_PRISE);
+      var dec = (al.debut - centre) / FREQ_PRISE * 1000;
+      var h = { "Content-Type": "audio/wav", "X-Micro": encodeURIComponent(f.label || ""), "X-Decalage-Ms": dec.toFixed(2),
+                "X-Correlation": al.score.toFixed(3), "X-Perte-Ms": String(Math.max(0, Math.round(f.perte_ms || 0))) };
+      return requete("POST", "/prise2?bloc=" + encodeURIComponent(L.id) + "&ligne=" + L.num + "&k=" + k, wav24(seg, FREQ_PRISE), h).then(function (j) {
+        var p = L.prises.filter(function (q) { return q.k === k; })[0];
+        if (p) { p.micro2 = j.micro2; p.decalage_ms = j.decalage_ms; p.correlation = j.correlation; p.perte2_ms = j.perte2_ms; }
+        DEBUG.prises2.push(j); if (L.sous.dataset.vue === "prises") listePrises(L, true);
+        if (Math.abs(al.score) < 0.3) dire("2e micro, " + L.id + " ligne " + L.num + " : alignement incertain (corrélation " + fr(al.score, 2) + "). Réécoute « ▶ 2e ».", true);
+        return j;
+      });
+    }).catch(function (e) { DEBUG.erreurs.push("2e micro : " + e); dire("La prise du 2e micro (" + L.id + ", ligne " + L.num + ") n'a pas pu être gardée (" + e.message + ").", true); });
   }
   // Secours (navigateur sans MediaStreamTrackProcessor, ou ?capture=worklet) : un AudioWorklet sur le fil audio, contexte à
   // la fréquence de la piste. Il ne dépend plus du fil principal, mais reste sur l'horloge du contexte.
@@ -1753,10 +1908,10 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     var ms = Math.round(r.perduN / r.sr * 1000), piste = sess.micro.flux && sess.micro.flux.getAudioTracks()[0], st = null;
     try { st = piste && piste.stats; } catch (e) {}
     var avant = st ? Math.max(0, Math.round((st.totalFramesDuration || 0) - (st.deliveredFramesDuration || 0))) : 0;
-    var el = vuInfo.querySelector(".perdu");
-    if (!el) { el = document.createElement("span"); el.className = "perdu"; vuInfo.appendChild(document.createTextNode(" · ")); vuInfo.appendChild(el); }
-    el.textContent = "son perdu : " + (ms + avant) + " ms";
-    el.classList.toggle("oui", ms + avant > 0);
+    var el = $("perdu"); el.hidden = false;
+    var r2 = sess.m2 && sess.m2.rec, ms2 = r2 ? Math.round(r2.perduN / r2.sr * 1000) : 0;
+    el.textContent = "son perdu : " + (ms + avant) + " ms" + (r2 ? " · 2e : " + ms2 + " ms" : "");
+    el.classList.toggle("oui", ms + avant + ms2 > 0);
     var ecoule = (performance.now() - sess.t0) / 1000, recu = (r.n + sess.lotN) / r.sr;
     el.title = "Capture : " + (r.capture === "piste" ? "piste du micro (MediaStreamTrackProcessor)" : "AudioWorklet") + ", " + r.sr + " Hz. Reçu " + recu.toFixed(1) +
       " s pour " + ecoule.toFixed(1) + " s écoulées. Trous : " + r.pertes.length + " (" + ms + " ms)" + (st ? ", perdu avant la page : " + avant + " ms" : "") + ".";
@@ -1881,6 +2036,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
         sess.fini = true;
         try { traiterFile(r, true); traiterEnvois(r, true); } catch (e) {}
         if (sess.lecteur) { try { sess.lecteur.cancel(); } catch (e) {} }
+        fermerSecond(sess);
         if (sess.noeud) { try { sess.noeud.disconnect(); } catch (e) {} if (sess.noeud.port) sess.noeud.port.onmessage = null; }
         if (sess.reco) { try { sess.reco.remove(); } catch (e) {} }
         fermerMicroObjet(sess.micro); ok();
@@ -2012,7 +2168,13 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   $("b-moins").onclick = function () { taille(-6); };
   $("b-plus").onclick = function () { taille(6); };
   choix.onchange = function () { allerA(premierMotDuBloc(+choix.value), false, true); };
+  choixMicro2.onchange = function () {
+    memoire("micro2", choixMicro2.value); majMicroNom(); choixMicro2.blur();
+    if (ecoute) { arreterReco().then(function () { demarrerReco().catch(function () {}); }); }
+    else if (microAttendu(courantBloc)) verifierMicroBloc();
+  };
   choixMicro.onchange = function () {
+    memoire("micro", choixMicro.value);
     majMicroNom();
     if (ecoute) { arreterReco().then(function () { demarrerReco().catch(function () {}); }); }
     else if (auto) { ouvrirMicro().then(surveiller).catch(function () {}); }
@@ -2025,6 +2187,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     if (tag === "BUTTON" && (e.key === "Enter" || e.key === " ")) return;
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     var k = e.key;
+    if (k === "Escape" && !$("menu-plus").hidden) { e.preventDefault(); menuPlus(false); return; }
     if (revue) {
       if (k === "Enter") { e.preventDefault(); deciderRevue("bonne"); }
       else if (k === "x" || k === "X") { e.preventDefault(); deciderRevue("refaire"); }
@@ -2032,7 +2195,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
       else if (k === "ArrowLeft") { e.preventDefault(); jouerRevue(revue.i - 1); }
       else if (k === "Escape" || k === "v" || k === "V") { e.preventDefault(); finirRevue(true); }
       else if (e.code === "Space") { e.preventDefault(); pauseRevue(); }
-      else if (k === "h" || k === "H") { $("aide").hidden = !$("aide").hidden; }
+      else if (k === "h" || k === "H") { basculerAide(); }
       else if (k === "m" || k === "M") { $("b-miroir").click(); }
       else if (k === "+" || k === "=") { taille(6); }
       else if (k === "-") { taille(-6); }
@@ -2056,7 +2219,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     else if (k === "f" || k === "F") { e.preventDefault(); ligneSignalee(e.shiftKey ? -1 : 1); }
     else if (k === "x" || k === "X") { e.preventDefault(); signalerPrise(cibleSignal()); }
     else if (k === "v" || k === "V") { e.preventDefault(); demarrerRevue(e.shiftKey || $("revue-bloc").checked); }
-    else if (k === "h" || k === "H") { $("aide").hidden = !$("aide").hidden; }
+    else if (k === "h" || k === "H") { basculerAide(); }
     else if (k === "Escape" && modeRefaire) { modeRefaire.el.classList.remove("refait"); modeRefaire = null; dire("Refaire annulé."); }
     else if (k === "m" || k === "M") { $("b-miroir").click(); }
     else if (k === "+" || k === "=") { taille(6); }
@@ -2067,6 +2230,21 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     var t = e.target; if (t && t.closest && t.closest("#alerte, select, input, textarea")) return;
     molette(e);
   }, { passive: false });
+  // « ? » et H : l'encadré des raccourcis (masqué par défaut, choix retenu)
+  function basculerAide(voir) {
+    var a = $("aide"); voir = voir === undefined ? a.hidden : voir;
+    a.hidden = !voir; $("b-aide").classList.toggle("actif", voir); $("b-aide").setAttribute("aria-pressed", voir ? "true" : "false");
+    memoire("aide", voir ? "1" : "0");
+  }
+  $("b-aide").onclick = function () { basculerAide(); };
+  basculerAide(memoire("aide") === "1");
+  // « ⋯ » : le menu du reste ; un clic ailleurs ou Échap le ferme
+  function menuPlus(ouvrir) {
+    var m = $("menu-plus"); ouvrir = ouvrir === undefined ? m.hidden : ouvrir;
+    m.hidden = !ouvrir; $("b-menu").setAttribute("aria-expanded", ouvrir ? "true" : "false"); $("b-menu").classList.toggle("actif", ouvrir);
+  }
+  $("b-menu").onclick = function (e) { e.stopPropagation(); menuPlus(); };
+  document.addEventListener("click", function (e) { if (!$("menu-plus").hidden && !e.target.closest(".menu-plus")) menuPlus(false); });
   function ajusterScene() { scene.style.top = $("barre").offsetHeight + "px"; }
   window.addEventListener("resize", function () { ajusterScene(); afficher(false); });
   if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener("devicechange", listerMicros);
@@ -2126,7 +2304,12 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     return new Promise(function (ok) { var fr_ = new FileReader(); fr_.onload = function () { ok({ debut: Math.max(a * r.sr, r.debutDispo()) / r.sr, sr: r.sr, wav: String(fr_.result).split(",")[1] }); }; fr_.readAsDataURL(wav24(x, r.sr)); });
   };
   DEBUG.simulerPerte = function (ms) { if (!session) return false; perteSon(session, Math.round(ms / 1000 * session.rec.sr)); return true; };   // tests : un trou de ms millisecondes
-  DEBUG.perte = function () { var r = rec || DEBUG.dernierRec; return r ? { capture: r.capture, sr: r.sr, perdu_ms: Math.round(r.perduN / r.sr * 1000), trous: r.pertes.length, doublons: r.doublons, affiche: (vuInfo.querySelector(".perdu") || {}).textContent || null } : null; };
+  DEBUG.prises2 = [];
+  DEBUG.second = function () { var s = session || (DEBUG.dernierRec && DEBUG.dernierRec.sess), m2 = s && s.m2; return m2 ? { label: m2.label, sr: m2.rec.sr, n: m2.rec.n, perdu_ms: Math.round(m2.rec.perduN / m2.rec.sr * 1000), trous: m2.rec.pertes.length, ancres: m2.rec.ancres.length } : null; };
+  // tests : un retard connu du second micro (ms), comme une latence de plus : des zéros dans son flux, ses horodatages inchangés
+  DEBUG.retard2 = function (ms) { var m2 = session && session.m2; if (!m2) return false; var n = Math.round(ms / 1000 * m2.rec.sr); stocker(m2.rec, new Float32Array(n)); m2.decalTest += n; return true; };
+  DEBUG.brut2 = function (a, b) { var s = session || (DEBUG.dernierRec && DEBUG.dernierRec.sess), r2 = s && s.m2 && s.m2.rec; return r2 ? { debut: Math.max(a, r2.debutDispo()), x: r2.extraire(a, b), sr: r2.sr } : null; };
+  DEBUG.perte = function () { var r = rec || DEBUG.dernierRec; return r ? { capture: r.capture, sr: r.sr, perdu_ms: Math.round(r.perduN / r.sr * 1000), trous: r.pertes.length, doublons: r.doublons, affiche: $("perdu").hidden ? null : $("perdu").textContent } : null; };
   // Son brut de l'enregistreur (Float32, sans WAV) pour les tests : [a, b) en échantillons depuis le début de l'écoute
   DEBUG.brut = function (a, b) { var r = rec || DEBUG.dernierRec; return r ? { debut: Math.max(a, r.debutDispo()), x: r.extraire(a, b) } : null; };
   DEBUG.motsVosk = function () { var r = rec || DEBUG.dernierRec; return r ? r.tempsMots.map(function (w) { return [w.w, +(w.s / r.sr).toFixed(3), +(w.e / r.sr).toFixed(3)]; }) : null; };
