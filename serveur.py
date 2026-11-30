@@ -6,17 +6,34 @@ Usage : python -I pipeline/son/prompteur/serveur.py [--racine DOSSIER] [--port 8
 Bibliothèque standard seulement. Écoute seulement sur 127.0.0.1.
 
 Points d'accès :
-  GET  /prises                              index JSON des prises, choix, assemblages et modifications
+  GET  /prises                              index JSON des prises, choix, assemblages et modifications ; aussi
+                                            « qualite » (contenu de qualite.json, ou null) et « analyse »
+                                            ({active, en_cours, attente : prises « bloc/ligne/k » en file ou en cours})
   GET  /prise?bloc=a1-03&ligne=3&k=2        une prise (WAV), pour la réécouter
   GET  /assemblage?bloc=a1-03               le bloc assemblé (WAV)
   POST /prise?bloc=a1-03&ligne=3            corps = WAV mono 24 bits ; écrit <racine>/<bloc>/<bloc>_l03_p<k>.wav
        en-têtes facultatifs (encodés en URL) : X-Texte (texte lu), X-Transcription (ce que Vosk a entendu),
        X-Mode (« suivi » ou « libre »), X-Methode (comment la coupe a été trouvée)
+       puis met l'analyse de la prise en file (voir plus bas) ; la réponse n'attend pas l'analyse
   POST /choisir?bloc=…&ligne=…&prise=…      prise=0 : revenir à « la dernière »
   POST /assembler?bloc=…[&blanc=0.25&blanc_long=0.6]
                                             écrit <racine>/<bloc>_moi.wav (prises choisies, sinon les dernières)
   POST /modifier?bloc=…&ligne=…             corps = nouveau texte (UTF-8) ; corps vide ou &retablir=1 : texte d'origine
+  POST /qualite?bloc=…&ligne=…&prise=…&ignorer=1|0
+                                            marque (1) ou démarque (0) la prise « ignorée » dans qualite.json :
+                                            son drapeau disparaît, et le reste quand on recalcule
 Tout le reste est servi depuis le dossier du prompteur (fichiers seulement, pas de liste de dossier).
+
+Contrôle de qualité des prises (drapeaux ⚑ de la page) :
+  pipeline/son/controle_voix.py écrit <racine>/qualite.json. Il a besoin de numpy : le serveur le lance avec le Python
+  de la variable d'environnement PROMPTEUR_PYTHON_NUMPY, sinon avec celui de Blender 5.3 s'il est installé. Sans l'un
+  ni l'autre (ou sans controle_voix.py), pas d'analyse : le prompteur marche comme avant, et la console le dit.
+  Au démarrage, une analyse des prises pas encore contrôlées ; puis une analyse par nouvelle prise
+  (« --prise bloc/ligne/k »). Un seul fil de travail, une analyse à la fois, en sous-processus.
+  qualite.json a deux auteurs, l'analyse et POST /qualite. Pour qu'ils ne s'écrasent pas, le serveur n'ouvre jamais
+  ce fichier pendant qu'une analyse tourne (sous Windows, une lecture ferait aussi échouer son remplacement) :
+  GET /prises sert alors la dernière version lue, et un « ignorer » reçu à ce moment attend en mémoire. Il est écrit
+  dès la fin de l'analyse, sur une relecture du fichier faite juste avant d'écrire.
 """
 import argparse
 import datetime
@@ -25,8 +42,10 @@ import io
 import json
 import os
 import re
+import subprocess
 import sys
 import threading
+import time
 import urllib.parse
 import wave
 
@@ -34,10 +53,13 @@ ICI = os.path.dirname(os.path.abspath(__file__))
 STUDIO = os.path.dirname(os.path.dirname(os.path.dirname(ICI)))
 RACINE_DEFAUT = os.path.join(STUDIO, "videos", "01-ai2040-plan-a", "son", "voix", "moi")
 TEXTE_JS = os.path.join(ICI, "texte.js")
+CONTROLE = os.path.join(STUDIO, "pipeline", "son", "controle_voix.py")
+PYTHON_BLENDER = r"C:\Program Files\Blender Foundation\Blender 5.3\5.3\python\bin\python.exe"
 
 MAX_ENVOI = 20 * 1024 * 1024          # 20 Mo par envoi
 MAX_TEXTE = 4000                      # caractères d'une ligne réécrite
 MAX_DUREE_PRISE = 120.0               # secondes
+DUREE_MAX_ANALYSE = 300               # secondes : au-delà, l'analyse est abandonnée
 RE_BLOC = re.compile(r"[a-z]{1,3}[0-9]?-[0-9]{2}[a-z]?")
 RE_ENTIER = re.compile(r"[0-9]{1,4}")
 RE_NOTE = re.compile(r"\*\([^)]*\)\*|(?<!\*)\*(?!\*)[^*]+(?<!\*)\*(?!\*)")
@@ -46,6 +68,27 @@ VERROU = threading.Lock()
 
 def maintenant():
     return datetime.datetime.now().isoformat(timespec="seconds")
+
+
+def journal(texte):
+    try:
+        sys.stderr.write("[%s] %s\n" % (datetime.datetime.now().strftime("%H:%M:%S"), texte))
+        sys.stderr.flush()
+    except Exception:
+        pass
+
+
+def remplacer(tmp, cible, essais=20):
+    """os.replace, avec quelques essais : sous Windows, il échoue si un autre programme lit la cible à cet instant
+    (l'analyse de qualité lit index.json pendant qu'on enregistre)."""
+    for i in range(essais):
+        try:
+            os.replace(tmp, cible)
+            return
+        except PermissionError:
+            if i == essais - 1:
+                raise
+            time.sleep(0.05)
 
 
 class Refus(Exception):
@@ -86,7 +129,7 @@ class Depot:
         tmp = p + ".tmp"
         with open(tmp, "w", encoding="utf-8", newline="\n") as f:
             json.dump(data, f, ensure_ascii=False, indent=1)
-        os.replace(tmp, p)
+        remplacer(tmp, p)
 
     def index(self):
         d = self.lire_json("index.json", {})
@@ -213,9 +256,197 @@ def lignes_du_bloc(depot, bloc):
     return out
 
 
+# ---------------------------------------------------------------- contrôle de qualité (qualite.json)
+def python_numpy():
+    """(Python avec numpy, ou None ; d'où il vient, ou pourquoi il manque)"""
+    v = os.environ.get("PROMPTEUR_PYTHON_NUMPY", "").strip().strip('"')
+    if v:
+        if os.path.isfile(v):
+            return v, f"PROMPTEUR_PYTHON_NUMPY ({v})"
+        return None, f"PROMPTEUR_PYTHON_NUMPY pointe vers un fichier absent ({v})"
+    if os.path.isfile(PYTHON_BLENDER):
+        return PYTHON_BLENDER, "Python de Blender 5.3"
+    return None, "pas de Python avec numpy (ni PROMPTEUR_PYTHON_NUMPY, ni Blender 5.3)"
+
+
+class Qualite:
+    """File d'analyse des prises (controle_voix.py, une à la fois, dans un seul fil) et accès à qualite.json.
+
+    Le serveur n'ouvre jamais qualite.json pendant qu'une analyse tourne (voir la docstring du module)."""
+
+    def __init__(self, depot, python=None, script=None):
+        self.depot = depot
+        self.python, self.script = python, script
+        self.active = bool(python and script)
+        self.cond = threading.Condition()
+        self.file = []          # tâches en attente : None = prises pas encore contrôlées, "bloc/ligne/k" = une prise
+        self.courantes = []     # tâches de l'analyse en cours
+        self.en_cours = False
+        self.attente = {}       # (bloc, ligne, k) -> bool : « ignorer » pas encore écrit (reçu pendant une analyse)
+        self.cache = None       # dernier qualite.json lu (jamais modifié sur place : remplacé)
+        self.signature = None
+        self.fil = None
+
+    @staticmethod
+    def entree(d, b, l, k):
+        try:
+            e = d["blocs"][b]["lignes"][str(l)]["prises"][str(k)]
+        except (KeyError, TypeError):
+            return None
+        return e if isinstance(e, dict) else None
+
+    def _chemin(self):
+        return self.depot.chemin("qualite.json")
+
+    def _relire(self):
+        """sous self.cond et hors analyse : relit qualite.json s'il a changé"""
+        p = self._chemin()
+        try:
+            st = os.stat(p)
+        except FileNotFoundError:
+            self.cache, self.signature = None, None
+            return
+        sig = (st.st_mtime_ns, st.st_size)
+        if sig == self.signature:
+            return
+        try:
+            with open(p, encoding="utf-8") as f:
+                d = json.load(f)
+        except (OSError, ValueError) as e:
+            journal(f"[qualité] qualite.json illisible ({e}) : je garde la dernière version lue")
+            return
+        if isinstance(d, dict) and isinstance(d.get("blocs"), dict):
+            self.cache, self.signature = d, sig
+
+    def _ecrire_attente(self):
+        """sous self.cond et hors analyse : écrit les « ignorer » en attente, sur une relecture faite juste avant"""
+        if not self.attente:
+            self._relire()
+            return
+        p = self._chemin()
+        with open(p, encoding="utf-8") as f:
+            d = json.load(f)
+        for (b, l, k), oui in self.attente.items():
+            e = self.entree(d, b, l, k)
+            if e is not None:
+                e["ignoree"] = oui
+        self.depot.ecrire_json("qualite.json", d)
+        self.attente.clear()
+        st = os.stat(p)
+        self.cache, self.signature = d, (st.st_mtime_ns, st.st_size)
+
+    def etat(self):
+        """(contenu de qualite.json ou None, état de l'analyse) pour GET /prises"""
+        with self.cond:
+            if not self.en_cours:
+                self._relire()
+            d, attente = self.cache, dict(self.attente)
+            en_file = sorted(set(t for t in self.file + self.courantes if t))
+            en_cours = self.en_cours or bool(self.file)
+        if d is not None and attente:
+            d = json.loads(json.dumps(d))   # copie : le cache ne change pas
+            for (b, l, k), oui in attente.items():
+                e = self.entree(d, b, l, k)
+                if e is not None:
+                    e["ignoree"] = oui
+        return d, {"active": self.active, "en_cours": en_cours and self.active, "attente": en_file}
+
+    def ignorer(self, b, l, k, oui):
+        with self.cond:
+            if not self.en_cours:
+                self._relire()
+            if self.cache is None or self.entree(self.cache, b, l, k) is None:
+                raise Refus(404, f"pas de contrôle de qualité pour {b} ligne {l} prise p{k}")
+            avant = self.attente.get((b, l, k))
+            self.attente[(b, l, k)] = oui
+            if self.en_cours:
+                return {"bloc": b, "ligne": l, "prise": k, "ignoree": oui, "ecrit": False}
+            try:
+                self._ecrire_attente()
+            except (OSError, ValueError) as e:
+                if avant is None:
+                    self.attente.pop((b, l, k), None)
+                else:
+                    self.attente[(b, l, k)] = avant
+                raise Refus(500, f"qualite.json n'a pas pu être écrit ({e})")
+        return {"bloc": b, "ligne": l, "prise": k, "ignoree": oui, "ecrit": True}
+
+    # -- file d'analyse
+    def demarrer(self):
+        with self.cond:
+            self._relire()   # lu avant la première analyse : la page a ses drapeaux même si elle arrive pendant celle-ci
+        if self.active and self.fil is None:
+            self.fil = threading.Thread(target=self._travail, name="analyse-qualite", daemon=True)
+            self.fil.start()
+
+    def ajouter(self, prise=None):
+        """prise = "bloc/ligne/k", ou None pour les prises pas encore contrôlées"""
+        if not self.active:
+            return
+        with self.cond:
+            if prise is None or prise not in self.file:
+                self.file.append(prise)
+            self.cond.notify()
+
+    def _travail(self):
+        while True:
+            with self.cond:
+                while not self.file:
+                    self.cond.wait()
+                taches, self.file = self.file, []
+                self.courantes, self.en_cours = taches, True
+            try:
+                if None in taches:
+                    self._lancer([], "prises pas encore contrôlées")
+                prises = [t for t in dict.fromkeys(taches) if t]
+                if prises and self.active:
+                    self._lancer(["--prise"] + prises, " ".join(prises))
+            except Exception as e:   # le fil ne doit jamais s'arrêter
+                journal(f"[qualité] erreur inattendue : {e!r}")
+            finally:
+                with self.cond:
+                    self.en_cours, self.courantes = False, []
+                    try:
+                        self._ecrire_attente()
+                    except (OSError, ValueError) as e:
+                        journal(f"[qualité] « ignorer » en attente pas écrit ({e}) : nouvel essai après la prochaine analyse")
+
+    def _lancer(self, args, quoi):
+        cmd = [self.python, "-I", "-X", "utf8", self.script, "--racine", self.depot.racine] + args
+        for essai in (1, 2):
+            t0 = time.monotonic()
+            try:
+                r = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                   cwd=os.path.dirname(self.script), timeout=DUREE_MAX_ANALYSE,
+                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            except subprocess.TimeoutExpired:
+                journal(f"[qualité] analyse abandonnée après {DUREE_MAX_ANALYSE} s ({quoi})")
+                return False
+            except OSError as e:
+                journal(f"[qualité] impossible de lancer {self.python} ({e}) : contrôle désactivé, le prompteur marche sans drapeaux")
+                self.active = False
+                return False
+            sortie = r.stdout.decode("utf-8", "replace").strip().splitlines()
+            erreur = r.stderr.decode("utf-8", "replace").strip()
+            if r.returncode == 0:
+                bilan = sortie[-1].split(" ; ")[0] if sortie else "fait"
+                journal(f"[qualité] {quoi} : {bilan} ({time.monotonic() - t0:.1f} s)")
+                return True
+            if "No module named 'numpy'" in erreur:
+                journal(f"[qualité] {self.python} n'a pas numpy : contrôle désactivé, le prompteur marche sans drapeaux")
+                self.active = False
+                return False
+            derniere = erreur.splitlines()[-1] if erreur else f"code de sortie {r.returncode}"
+            journal(f"[qualité] analyse en échec ({quoi}) : {derniere}" + (" ; nouvel essai" if essai == 1 else ""))
+            if essai == 1:
+                time.sleep(1)
+        return False
+
+
 # ---------------------------------------------------------------- serveur HTTP
 class Prompteur(http.server.SimpleHTTPRequestHandler):
     depot = None
+    qualite = None
     port = 8778
     server_version = "PrompteurStudio/1.0"
 
@@ -363,6 +594,8 @@ class Prompteur(http.server.SimpleHTTPRequestHandler):
                 return self.envoyer_json(self.assembler(p))
             if chemin == "/modifier":
                 return self.envoyer_json(self.modifier(p))
+            if chemin == "/qualite":
+                return self.envoyer_json(self.marquer_qualite(p))
             raise Refus(404, "adresse inconnue")
         except Refus as e:
             self.refuser(e)
@@ -400,7 +633,8 @@ class Prompteur(http.server.SimpleHTTPRequestHandler):
             a = ib.get("assemblage")
             if a and os.path.isfile(d.chemin(f"{b}_moi.wav")):
                 blocs.setdefault(b, {"lignes": {}})["assemblage"] = a
-        return {"racine": d.racine, "blocs": blocs, "modifications": mods["blocs"]}
+        q, analyse = self.qualite.etat() if self.qualite else (None, {"active": False, "attente": []})
+        return {"racine": d.racine, "blocs": blocs, "modifications": mods["blocs"], "qualite": q, "analyse": analyse}
 
     def nouvelle_prise(self, p):
         d = self.depot
@@ -434,7 +668,21 @@ class Prompteur(http.server.SimpleHTTPRequestHandler):
             il.setdefault("prises", {})[str(k)] = meta
             d.ecrire_json("index.json", idx)
         self.log_message("prise %s ligne %d p%d (%.2f s%s)", b, l, k, duree, ", libre" if meta["libre"] else "")
+        if self.qualite:
+            self.qualite.ajouter(f"{b}/{l}/{k}")   # analysée par le fil de travail, sans attendre ici
         return {"bloc": b, "ligne": l, "k": k, "fichier": os.path.relpath(fichier, d.racine), **meta}
+
+    def marquer_qualite(self, p):
+        b, l, k = self.p_bloc(p), self.p_entier(p, "ligne", 1, 999), self.p_entier(p, "prise", 1, 9999)
+        v = p.get("ignorer", "")
+        if v not in ("0", "1"):
+            raise Refus(400, "paramètre ignorer invalide (0 ou 1)")
+        if not self.qualite:
+            raise Refus(503, "contrôle de qualité indisponible")
+        res = self.qualite.ignorer(b, l, k, v == "1")
+        self.log_message("qualité %s ligne %d p%d : %s%s", b, l, k, "ignorée" if v == "1" else "plus ignorée",
+                         "" if res["ecrit"] else " (écrit après l'analyse en cours)")
+        return res
 
     def choisir(self, p):
         d = self.depot
@@ -553,6 +801,9 @@ def main():
                 pass
     Prompteur.depot = Depot(a.racine)
     Prompteur.port = a.port
+    python, origine = python_numpy()
+    script = CONTROLE if os.path.isfile(CONTROLE) else None
+    Prompteur.qualite = Qualite(Prompteur.depot, python, script)
 
     class Serveur(http.server.ThreadingHTTPServer):
         allow_reuse_address = False   # sous Windows, True laisserait deux serveurs écouter le même port
@@ -565,7 +816,17 @@ def main():
         sys.exit(1)
     print(f"Prompteur : http://127.0.0.1:{a.port}/prompteur.html")
     print(f"Prises dans : {Prompteur.depot.racine}")
+    if Prompteur.qualite.active:
+        print(f"Contrôle des prises : chaque nouvelle prise est analysée en arrière-plan ({origine}).")
+    else:
+        pourquoi = origine if not python else f"controle_voix.py introuvable ({CONTROLE})"
+        print(f"[serveur] Contrôle des prises désactivé : {pourquoi}. Le prompteur marche comme avant, "
+              "sans nouveaux drapeaux de qualité.", file=sys.stderr)
     print("Ferme cette fenêtre (ou Ctrl+C) pour arrêter le serveur.")
+    sys.stdout.flush()
+    Prompteur.qualite.demarrer()
+    if os.path.isfile(Prompteur.depot.chemin("index.json")):
+        Prompteur.qualite.ajouter(None)   # les prises enregistrées sans analyse (serveur arrêté, ancien serveur)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

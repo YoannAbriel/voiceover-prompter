@@ -6,7 +6,7 @@
 <title>Prompteur du studio</title>
 <style>
 /* Prompteur et poste d'enregistrement : fond noir, gros texte clair, ligne de lecture au tiers haut.
-   Chaque ligne du texte est un morceau : marge à gauche (✓ prises, ▶ réécouter, ⟲ refaire, ◉ prise libre, ✎ réécrire, ★ choisir). */
+   Chaque ligne du texte est un morceau : marge à gauche (✓ prises, ⚑ contrôle de qualité, ▶ réécouter, ⟲ refaire, ◉ prise libre, ✎ réécrire, ★ choisir). */
 :root {
   color-scheme: dark;
   --bg: #050505; --fg: #f2efe8; --dim: #5d5a55; --said: #8a867e; --accent: #ffb454; --pause: #e0533d; --ok: #2ecc71; --bleu: #6f8fbf;
@@ -33,7 +33,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
 #ligne-lecture { position: absolute; left: 0; right: 0; top: 30%; height: 0; border-top: 2px solid rgba(255,180,84,.35); z-index: 2; pointer-events: none; }
 #ligne-lecture::before { content: "▶"; position: absolute; left: 8px; top: -14px; color: var(--accent); font-size: 18px; }
 #scene.detachee #ligne-lecture { opacity: .3; }
-#texte { position: absolute; left: 0; right: 0; top: 0; padding: 0 8vw 70vh max(8vw, 210px); transition: transform .2s ease-out; will-change: transform; }
+#texte { position: absolute; left: 0; right: 0; top: 0; padding: 0 8vw 70vh max(8vw, 250px); transition: transform .2s ease-out; will-change: transform; }
 .bloc { padding-top: 30vh; }
 .bloc-tete { font-size: 18px; color: var(--dim); margin-bottom: 18px; line-height: 1.4; }
 .bloc-tete b { color: var(--accent); font-size: 26px; font-family: Consolas, monospace; margin-right: 10px; }
@@ -66,6 +66,12 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
 .marge button[hidden] { display: none; }
 .marge .m-modif.modifiee { color: var(--accent); opacity: 1; border-color: #6a4b1c; }
 .marge .m-alerte { color: #ff7a66; opacity: 1; border-color: #7a2d22; }
+/* ⚑ contrôle de qualité de la prise qui sert : rouge = à refaire, orange = à écouter */
+.marge .m-qualite { opacity: 1; font-size: 15px; }
+.marge .m-qualite.refaire { color: #ff7a66; border-color: #7a2d22; }
+.marge .m-qualite.ecouter { color: var(--accent); border-color: #6a4b1c; }
+.m-analyse { color: var(--dim); font-size: 11.5px; font-style: italic; }
+.m-analyse[hidden] { display: none; }
 .coche { color: var(--ok); min-width: 2.6em; text-align: right; font-weight: 600; font-size: 15px; }
 .coche.attente { color: var(--accent); }
 .lig.refait .coche::before, .lig.libre .coche::before { content: "● "; color: var(--pause); }
@@ -78,6 +84,19 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
 .sous button:hover, .sous button:focus-visible { border-color: var(--accent); outline: none; }
 .sous .tag { color: #9fb7ff; font-size: 12px; }
 .sous .vieux { color: #f0c27a; font-size: 12px; }
+.sous .qualite { margin-top: 8px; padding: 6px 12px 8px; border-left: 3px solid #7a2d22; background: #0d0d0d; border-radius: 0 4px 4px 0; }
+.sous .qualite.ecouter { border-left-color: #6a4b1c; }
+.sous .qualite.attente { border-left-color: #333; color: var(--dim); font-style: italic; }
+.sous .qualite .titre { color: #ff7a66; font-weight: 600; }
+.sous .qualite.ecouter .titre { color: var(--accent); }
+.sous .qualite ul { margin: 4px 0 8px; padding-left: 1.2em; color: #d6d1c7; }
+.sous .qualite .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.sous .pq { font-size: 12px; }
+.sous .pq.refaire { color: #ff7a66; }
+.sous .pq.ecouter { color: var(--accent); }
+.sous button.pq { color: var(--dim); padding: 1px 6px; }
+#progres .q-refaire { color: #ff7a66; }
+#progres .q-ecouter { color: var(--accent); }
 .edition { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
 .edition input { flex: 1 1 32ch; min-width: 20ch; font: inherit; font-size: calc(var(--taille) * .55); background: #111; color: var(--fg); border: 1px solid var(--accent); border-radius: 4px; padding: 6px 10px; }
 .apres { font-size: 16px; color: var(--dim); font-style: italic; margin-top: 10px; }
@@ -119,7 +138,8 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   <kbd>P</kbd> réécouter la ligne · <kbd>R</kbd> refaire la ligne · <kbd>⌫</kbd> refaire la précédente · <kbd>C</kbd> changer de prise<br>
   <kbd>L</kbd> prise libre (sans suivi des mots ; <kbd>Espace</kbd>, <kbd>Entrée</kbd> ou 1,5 s de silence pour finir, <kbd>Échap</kbd> pour annuler) · <kbd>Maj</kbd>+<kbd>⌫</kbd> prise libre de la précédente<br>
   <kbd>E</kbd> réécrire la ligne (<kbd>Entrée</kbd> valide, <kbd>Échap</kbd> annule) · <kbd>A</kbd> assembler le bloc · <kbd>M</kbd> miroir · <kbd>+</kbd><kbd>−</kbd> taille · <kbd>H</kbd> cacher l'aide<br>
-  Marge : ✓ prises · ▶ réécouter · ⟲ refaire · ◉ prise libre · ✎ réécrire · ★ choisir la prise<br>
+  <kbd>F</kbd> ligne signalée suivante · <kbd>Maj</kbd>+<kbd>F</kbd> précédente<br>
+  Marge : ✓ prises · <span style="color:#ff7a66">⚑&#xFE0E;</span> à refaire · <span style="color:#ffb454">⚑&#xFE0E;</span> à écouter (clic : raisons) · ▶ réécouter · ⟲ refaire · ◉ prise libre · ✎ réécrire · ★ choisir la prise<br>
   <span style="color:#e0533d">‖</span> blanc net · <span style="color:#6f8fbf">/</span> souffle possible · gras = appuyer
 </div>
 <div id="retour">
@@ -147,6 +167,8 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
 
   var lignes = [], mots = [], pos = 0, courantBloc = 0;
   var serveur = { ok: false, racine: "" };
+  // Contrôle de qualité (qualite.json, renvoyé par /prises) : bloc → lignes → n° → prises → k → {niveau, raisons, ignoree}
+  var qualite = {}, qualiteVue = false, analyse = { active: false, attente: [] }, attenteServeur = {};
   var modeRefaire = null, libre = null;
   var DEBUG = window.PROMPTEUR_DEBUG = { coupes: [], prises: [], erreurs: [] };
   function dire(t, erreur) { alerte.textContent = t; alerte.className = erreur ? "erreur" : ""; }
@@ -194,6 +216,8 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
         L.el = document.createElement("div"); L.el.className = "lig";
         L.marge = document.createElement("div"); L.marge.className = "marge";
         L.marge.innerHTML = '<span class="coche"></span>' +
+          '<button type="button" class="m-qualite" hidden>⚑\uFE0E</button>' +
+          '<span class="m-analyse" title="Contrôle automatique de la nouvelle prise en cours" hidden>analyse…</span>' +
           '<button type="button" class="m-alerte" title="Prise pas envoyée au serveur : clique pour réessayer" hidden>⚠</button>' +
           '<button type="button" class="m-ecoute" title="Réécouter la prise choisie, sinon la dernière (P)">▶</button>' +
           '<button type="button" class="m-refaire" title="Refaire cette ligne seulement, en suivant la voix (R)">⟲</button>' +
@@ -209,6 +233,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
         L.marge.querySelector(".m-modif").onclick = function () { editer(L); };
         L.marge.querySelector(".m-choix").onclick = function () { listePrises(L); };
         L.marge.querySelector(".m-alerte").onclick = function () { renvoyer(L); };
+        L.marge.querySelector(".m-qualite").onclick = function () { panneauQualite(L); };
         remplirLigne(L);
         div.appendChild(L.el); lignes.push(L);
       });
@@ -319,7 +344,16 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     var b = blocs[courantBloc]; if (!b) return;
     var n = 0, f = 0;
     lignes.forEach(function (L) { if (L.ib === courantBloc && !L.muette) { n++; if (L.prises.length) f++; } });
-    progresEl.textContent = b.id + " : " + f + "/" + n + " lignes";
+    var h = echapper(b.id) + " : " + f + "/" + n + " lignes";
+    if (qualiteVue) {
+      var cb = compteSignalees(courantBloc), ct = compteSignalees(null);
+      h += ' · ⚑\uFE0E <span class="q-refaire">' + cb.refaire + '</span> à refaire, <span class="q-ecouter">' + cb.ecouter + "</span> à écouter" +
+           ' · en tout <span class="q-refaire">' + ct.refaire + '</span> / <span class="q-ecouter">' + ct.ecouter + "</span>";
+    }
+    if (progresEl.__h === h) return;
+    progresEl.__h = h; progresEl.innerHTML = h;
+    progresEl.title = qualiteVue ? "⚑ Lignes signalées par le contrôle automatique (prise qui sert, sans les prises ignorées) : dans ce bloc, puis dans tout le texte (rouge : à refaire, orange : à écouter). F : la suivante." : "";
+    if (scene.style.top !== $("barre").offsetHeight + "px") ajusterScene();   // la barre a pu passer sur deux lignes
   }
   function majLigne(L) {
     var c = L.marge.querySelector(".coche"), np = L.prises.length;
@@ -330,7 +364,17 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     L.marge.querySelector(".m-ecoute").disabled = !np;
     L.marge.querySelector(".m-choix").hidden = np < 2;
     var al = L.marge.querySelector(".m-alerte"); al.hidden = !L.echecs.length;
+    // ⚑ : la prise qui sert (choisie, sinon la dernière) ; « analyse… » tant que son contrôle n'est pas arrivé
+    var fl = L.marge.querySelector(".m-qualite"), an = L.marge.querySelector(".m-analyse");
+    var eq = etatQualite(L), niv = signalee(L);
+    fl.hidden = !niv; an.hidden = !!niv || !(eq && !eq.q && analyseEnAttente(L, eq.k));
+    if (niv) {
+      fl.className = "m-qualite " + niv;
+      fl.title = (niv === "refaire" ? "À refaire" : "À écouter") + " (prise p" + eq.k + ") :\n• " + (eq.q.raisons || []).join("\n• ") +
+                 "\n\nClic : détails, réécoute, refaire ou ignorer. F : ligne signalée suivante.";
+    }
     if (L.sous.dataset.vue === "prises") listePrises(L, true);
+    else if (L.sous.dataset.vue === "qualite") panneauQualite(L, true);
   }
   function allerA(i, animer, manuel) {
     pos = corriger(Math.max(0, Math.min(mots.length, i)));
@@ -830,7 +874,9 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     return requete("POST", "/prise?bloc=" + encodeURIComponent(L.id) + "&ligne=" + L.num, blob, h).then(function (j) {
       L.attente = Math.max(0, L.attente - 1);
       L.prises.push({ k: j.k, duree: j.duree, libre: j.libre, transcription: j.transcription, texte: j.texte, methode: j.methode });
+      if (analyse.active) L.analyseK = j.k;   // le drapeau d'une autre prise disparaît : « analyse… » en attendant
       DEBUG.prises.push(j); majLigne(L); majFichier();
+      suivreAnalyse(L, j.k);
       dire("✓ " + L.id + ", ligne " + L.num + " : prise p" + j.k + " enregistrée (" + fr(j.duree, 2) + " s" + (j.libre ? ", libre" : "") + ")." +
            (j.transcription ? " Entendu : « " + j.transcription + " »" : ""));
       verifierBlocComplet(L);
@@ -880,14 +926,127 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     L.prises.forEach(function (p) {
       var d = document.createElement("span"); d.className = "prise" + (p.k === cur ? " choisie" : "");
       var vieux = p.texte && p.texte !== L.texte;
+      // ⚑ de chaque prise (survol : les raisons) ; une prise ignorée peut être rétablie d'ici
+      var q = qualitePrise(L.id, L.num, p.k), qm = "";
+      if (q && (q.niveau === "refaire" || q.niveau === "ecouter")) {
+        var rz = (q.niveau === "refaire" ? "À refaire" : "À écouter") + " : " + (q.raisons || []).join(" ; ");
+        qm = q.ignoree ? '<button type="button" class="pq" title="Signalement ignoré. ' + echapper(rz) + '. Clic : le rétablir.">⚑\uFE0E ignoré</button>'
+                       : '<span class="pq ' + q.niveau + '" title="' + echapper(rz) + '">⚑\uFE0E</span>';
+      }
       d.innerHTML = '<button type="button" class="pj">▶ p' + p.k + (p.duree ? " · " + fr(p.duree) + " s" : "") + "</button>" +
         '<button type="button" class="pc" title="Choisir cette prise">' + (p.k === L.choisie ? "★ choisie" : "★") + "</button>" +
-        (p.libre ? '<span class="tag">libre</span>' : "") + (vieux ? '<span class="vieux" title="' + echapper(p.texte) + '">ancien texte</span>' : "");
+        qm + (p.libre ? '<span class="tag">libre</span>' : "") + (vieux ? '<span class="vieux" title="' + echapper(p.texte) + '">ancien texte</span>' : "");
       d.title = p.transcription ? "Entendu : " + p.transcription : "";
       d.querySelector(".pj").onclick = function () { jouer(L, p.k); };
       d.querySelector(".pc").onclick = function () { choisir(L, p.k === L.choisie ? 0 : p.k); };
+      var bq = d.querySelector("button.pq"); if (bq) bq.onclick = function () { ignorerPrise(L, p.k, false); };
       L.sous.appendChild(d);
     });
+  }
+
+  // ---- ⚑ Contrôle de qualité (pipeline/son/controle_voix.py, lancé par le serveur après chaque prise) ----
+  function qualitePrise(id, num, k) {
+    var b = qualite[id], l = b && b.lignes && b.lignes[String(num)], p = l && l.prises && l.prises[String(k)];
+    return p && typeof p === "object" ? p : null;
+  }
+  function etatQualite(L) { var k = priseAJouer(L); return k ? { k: k, q: qualitePrise(L.id, L.num, k) } : null; }
+  // « refaire », « ecouter » ou null : le drapeau de la prise qui sert, s'il n'est pas ignoré
+  function signalee(L) {
+    if (L.muette) return null;
+    var e = etatQualite(L), q = e && e.q;
+    return q && !q.ignoree && (q.niveau === "refaire" || q.niveau === "ecouter") ? q.niveau : null;
+  }
+  function analyseEnAttente(L, k) { return !!analyse.active && (L.analyseK === k || !!attenteServeur[L.id + "/" + L.num + "/" + k]); }
+  function compteSignalees(ib) {
+    var c = { refaire: 0, ecouter: 0 };
+    lignes.forEach(function (L) { if (ib != null && L.ib !== ib) return; var n = signalee(L); if (n) c[n]++; });
+    return c;
+  }
+  function fermerSous(L) { L.sous.innerHTML = ""; delete L.sous.dataset.vue; delete L.sous.__q; }
+  // Sous la ligne : les raisons en clair, avec ▶ écouter, ⟲ refaire et « ignorer ».
+  function panneauQualite(L, rafraichir) {
+    if (!rafraichir && L.sous.dataset.vue === "qualite") { fermerSous(L); return; }
+    var e = etatQualite(L), niv = signalee(L), cle;
+    if (!niv) {
+      if (e && !e.q && analyseEnAttente(L, e.k)) {
+        cle = "attente/" + e.k; if (L.sous.dataset.vue === "qualite" && L.sous.__q === cle) return;
+        L.sous.dataset.vue = "qualite"; L.sous.__q = cle;
+        L.sous.innerHTML = '<div class="qualite attente">Analyse de la prise p' + e.k + "…</div>";
+      } else if (L.sous.dataset.vue === "qualite") fermerSous(L);
+      return;
+    }
+    var q = e.q; cle = niv + "/" + e.k + "/" + (q.raisons || []).join("|");
+    if (L.sous.dataset.vue === "qualite" && L.sous.__q === cle) return;   // rien de neuf : on ne reconstruit pas sous la souris
+    L.sous.dataset.vue = "qualite"; L.sous.__q = cle;
+    L.sous.innerHTML = '<div class="qualite ' + niv + '"><div class="titre">⚑\uFE0E ' + (niv === "refaire" ? "À refaire" : "À écouter") + " · prise p" + e.k + "</div>" +
+      "<ul>" + (q.raisons || []).map(function (r) { return "<li>" + echapper(r) + "</li>"; }).join("") + "</ul>" +
+      '<div class="actions"><button type="button" class="qj" title="Réécouter cette prise (P)">▶ écouter</button>' +
+      '<button type="button" class="qr" title="Refaire la ligne en suivant la voix (R)">⟲ refaire</button>' +
+      '<button type="button" class="qi" title="La prise est bonne : retirer le drapeau (il ne reviendra pas quand on recalcule)">ignorer</button></div></div>';
+    L.sous.querySelector(".qj").onclick = function () { jouer(L, e.k); };
+    L.sous.querySelector(".qr").onclick = function () { refaire(L); };
+    L.sous.querySelector(".qi").onclick = function () { ignorerPrise(L, e.k, true); };
+  }
+  function ignorerPrise(L, k, oui) {
+    return requete("POST", "/qualite?bloc=" + encodeURIComponent(L.id) + "&ligne=" + L.num + "&prise=" + k + "&ignorer=" + (oui ? 1 : 0)).then(function (j) {
+      var q = qualitePrise(L.id, L.num, k); if (q) q.ignoree = !!j.ignoree;
+      majLigne(L); majProgression();
+      dire("⚑\uFE0E " + L.id + ", ligne " + L.num + ", prise p" + k + (j.ignoree ? " : signalement ignoré. Il ne reviendra pas quand on recalcule." : " : signalement rétabli."));
+    }).catch(function (e) { dire("« Ignorer » n'a pas pu être enregistré (" + e.message + ").", true); });
+  }
+  function appliquerQualite(j) {
+    qualite = (j.qualite && j.qualite.blocs) || {};
+    analyse = j.analyse || { active: false, attente: [] };
+    qualiteVue = !!j.qualite || !!analyse.active;
+    attenteServeur = {}; (analyse.attente || []).forEach(function (c) { attenteServeur[c] = true; });
+    suivreServeur();
+  }
+  // Relit /prises pour le contrôle de qualité seulement (la position de lecture et les prises ne bougent pas).
+  var relectures = 0, derniereRelecture = 0;
+  function rafraichirQualite() {
+    var n = ++relectures;
+    return requete("GET", "/prises").then(function (j) {
+      if (n < derniereRelecture) return;   // une relecture plus récente est déjà passée
+      derniereRelecture = n;
+      appliquerQualite(j); lignes.forEach(majLigne); majProgression();
+    }).catch(function () {});
+  }
+  // Le serveur analyse encore (au démarrage, un premier calcul peut prendre 15 s) : relire toutes les 3 s jusqu'à la fin, 2 min au plus.
+  var suiviServeur = null, toursServeur = 0;
+  function suivreServeur() {
+    if (!analyse.en_cours) { toursServeur = 0; return; }
+    if (suiviServeur || ++toursServeur > 40) return;
+    suiviServeur = setTimeout(function () { rafraichirQualite().then(function () { suiviServeur = null; suivreServeur(); }); }, 3000);
+  }
+  // Après l'envoi d'une prise : « analyse… » à la place du drapeau, relecture vers 3 s puis vers 8 s
+  // (et toutes les 5 s tant que le serveur l'a encore en file, une minute au plus).
+  function suivreAnalyse(L, k) {
+    if (!analyse.active) return;
+    L.analyseK = k; majLigne(L);
+    setTimeout(rafraichirQualite, 3000);
+    var cle = L.id + "/" + L.num + "/" + k, essais = 0;
+    var fin = function () {
+      rafraichirQualite().then(function () {
+        if (attenteServeur[cle] && ++essais < 12) { setTimeout(fin, 5000); return; }
+        if (L.analyseK === k) { L.analyseK = null; majLigne(L); }
+      });
+    };
+    setTimeout(fin, 8000);
+  }
+  // F : prochaine ligne signalée (Maj+F : la précédente), sur son premier mot, comme les autres navigations à la main.
+  function ligneSignalee(sens) {
+    var L0 = ligneCourante(); if (!L0) return;
+    var k0 = lignes.indexOf(L0), n = lignes.length;
+    for (var s = 1; s <= n; s++) {
+      var k = k0 + sens * s, L = lignes[((k % n) + n) % n], niv = signalee(L);
+      if (!niv) continue;
+      allerA(L.premierReel, true, true);
+      var e = etatQualite(L), tour = k < 0 || k >= n;
+      dire("⚑\uFE0E " + L.id + ", ligne " + L.num + " (" + (niv === "refaire" ? "à refaire" : "à écouter") + ", prise p" + e.k + ") : " + (e.q.raisons || []).join(" ; ") +
+           (tour ? " (je suis reparti " + (sens > 0 ? "du début" : "de la fin") + " du texte)" : ""));
+      return;
+    }
+    dire(qualiteVue ? "Aucune ligne signalée : rien à refaire ni à écouter (ou tout est ignoré)." : "Pas de contrôle de qualité : le serveur n'a pas de Python avec numpy (voir sa fenêtre).");
   }
 
   // ---- ⟲ Refaire une ligne (suivi) ----
@@ -1192,6 +1351,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
         });
       });
       if (aRefaire) indexer();
+      appliquerQualite(j);
       Object.keys(j.blocs || {}).forEach(function (b) {
         var jb = j.blocs[b];
         if (jb.assemblage) assemblages[b] = jb.assemblage;
@@ -1257,6 +1417,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     else if (k === "c" || k === "C") { changerPrise(ligneP()); }
     else if (k === "e" || k === "E") { e.preventDefault(); editer(ligneCourante()); }
     else if (k === "a" || k === "A") { assembler(); }
+    else if (k === "f" || k === "F") { e.preventDefault(); ligneSignalee(e.shiftKey ? -1 : 1); }
     else if (k === "h" || k === "H") { $("aide").hidden = !$("aide").hidden; }
     else if (k === "Escape" && modeRefaire) { modeRefaire.el.classList.remove("refait"); modeRefaire = null; dire("Refaire annulé."); }
     else if (k === "m" || k === "M") { $("b-miroir").click(); }
@@ -1290,6 +1451,21 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   DEBUG.libre = function (bloc, num) { var L = lignes.filter(function (M) { return M.id === bloc && M.num === num; })[0]; priseLibre(L); };
   DEBUG.choisir = function (bloc, num, k) { var L = lignes.filter(function (M) { return M.id === bloc && M.num === num; })[0]; return choisir(L, k); };
   DEBUG.editer = function (bloc, num) { var L = lignes.filter(function (M) { return M.id === bloc && M.num === num; })[0]; editer(L); return !!L.sous.querySelector("input"); };
+  DEBUG.qualite = function (bloc, num) {
+    var L = lignes.filter(function (M) { return M.id === bloc && M.num === num; })[0]; if (!L) return null;
+    var e = etatQualite(L), fl = L.marge.querySelector(".m-qualite"), an = L.marge.querySelector(".m-analyse");
+    return { k: e && e.k, niveau: e && e.q ? e.q.niveau : null, ignoree: !!(e && e.q && e.q.ignoree), signalee: signalee(L),
+             drapeau: !fl.hidden, classe: fl.className, titre: fl.title, analyse: !an.hidden,
+             panneau: L.sous.dataset.vue === "qualite" ? L.sous.textContent : null };
+  };
+  DEBUG.signalees = function () { return lignes.filter(function (L) { return signalee(L); }).map(function (L) { return L.id + "/" + L.num + "/" + signalee(L); }); };
+  DEBUG.analyse = function () { return { active: !!analyse.active, en_cours: !!analyse.en_cours, attente: Object.keys(attenteServeur), vue: qualiteVue }; };
+  DEBUG.relireQualite = rafraichirQualite;
+  // Envoie un son (Float32) comme une prise de la ligne, par le même chemin qu'une vraie prise (analyse et relectures comprises).
+  DEBUG.envoyer = function (bloc, num, x, sr, info) {
+    var L = lignes.filter(function (M) { return M.id === bloc && M.num === num; })[0]; if (!L) return null;
+    return envoyerPrise(L, x, sr, info || { mode: "libre", methode: "test" });
+  };
   DEBUG.rec = function () { return rec ? { n: rec.n, sr: rec.sr, file: rec.file.length, finPrec: rec.finPrec, plancher: rec.plancher, tempsMots: rec.tempsMots.length } : null; };
   DEBUG.pret = chargerServeur;
   // Son brut enregistré (secondes depuis le début de l'écoute) en WAV base64, et mots horodatés de Vosk : pour vérifier les coupes.
