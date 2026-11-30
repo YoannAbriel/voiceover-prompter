@@ -33,6 +33,10 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
 #micro-nom b { color: var(--fg); font-weight: 600; }
 #micro-nom.ouvert { border-color: var(--ok); }
 #micro-nom.ouvert b { color: var(--ok); }
+#micro-nom.faux { border-color: var(--pause); background: #3a1410; }
+#micro-nom.faux b { color: #ff7a66; }
+#vu-info .perdu { color: var(--dim); }
+#vu-info .perdu.oui { color: #ff7a66; font-weight: 600; }
 #barre select[hidden] { display: none; }
 .acte-tete { font-size: 15px; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); margin: 0 0 14px; }
 .sous .micro { color: #8b867d; font-size: 11.5px; }
@@ -368,7 +372,10 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     var L = ligneCourante();
     if (ligneCour !== L) { if (ligneCour) ligneCour.el.classList.remove("cour"); if (L) L.el.classList.add("cour"); ligneCour = L; }
     var cible = mots[Math.min(pos, mots.length - 1)]; if (!cible) return;
-    if (cible.L.ib !== courantBloc) { courantBloc = cible.L.ib; choix.value = courantBloc; majBlocEcoute(); }
+    if (cible.L.ib !== courantBloc) {
+      courantBloc = cible.L.ib; choix.value = courantBloc; majBlocEcoute(); confirmeMicro = null;
+      if (microAttendu(courantBloc)) setTimeout(verifierMicroBloc, 0); else majMicroNom();
+    }
     majFichier();
     baseY = relTop(cible.el) - scene.clientHeight * 0.30 - 8; vue = 0; scene.classList.remove("detachee");
     poser(animer === false ? "none" : "");
@@ -542,17 +549,18 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     var id = choixMicro.value;
     // Son brut pour l'enregistrement : sans annulation d'écho, réduction de bruit ni gain automatique (?filtres=1 pour les remettre).
     var filtres = PARAMS.get("filtres") === "1";
-    var a = { echoCancellation: filtres, noiseSuppression: filtres, autoGainControl: filtres };
+    var a = { echoCancellation: filtres, noiseSuppression: filtres, autoGainControl: filtres, sampleRate: { ideal: 48000 } };
     if (id && id !== "default") a.deviceId = { exact: id };
     return navigator.mediaDevices.getUserMedia({ audio: a }).then(function (s) {
-      var ctx, src;
-      try { ctx = new AudioContext({ sampleRate: 48000 }); } catch (e) { ctx = new AudioContext(); }
+      // Le contexte audio ne sert qu'au vumètre (et à la capture de secours) : à la fréquence de la piste, sans conversion.
+      var ctx, src, frPiste = (s.getAudioTracks()[0] && s.getAudioTracks()[0].getSettings().sampleRate) || 48000;
+      try { ctx = new AudioContext({ sampleRate: frPiste }); } catch (e) { ctx = new AudioContext(); }
       try { src = ctx.createMediaStreamSource(s); } catch (e) { try { ctx.close(); } catch (e2) {} ctx = new AudioContext(); src = ctx.createMediaStreamSource(s); }
       if (ctx.state === "suspended") ctx.resume();
-      var m = { flux: s, ctx: ctx, src: src, analyse: ctx.createAnalyser(), buf: null };
+      var m = { flux: s, ctx: ctx, src: src, analyse: ctx.createAnalyser(), buf: null, fr: frPiste };
       m.analyse.fftSize = 1024; src.connect(m.analyse); m.buf = new Float32Array(m.analyse.fftSize);
       micro = m;
-      var piste = s.getAudioTracks()[0]; vuInfo.textContent = ((piste && piste.label) ? piste.label : "micro ouvert") + " · " + ctx.sampleRate + " Hz";
+      var piste = s.getAudioTracks()[0]; vuInfo.textContent = ((piste && piste.label) ? piste.label : "micro ouvert") + " · " + frPiste + " Hz";
       majMicroNom(); listerMicros(); dernierT = performance.now(); clearInterval(minuterie); minuterie = setInterval(function () { mesurer(performance.now()); }, 50);
       return m;
     }).catch(function (e) {
@@ -576,12 +584,44 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   }
   // Le nom du micro, bien visible : celui qui est ouvert (vert), sinon celui choisi dans la liste. Noté avec chaque prise.
   function nomMicro(l) { return String(l || "").replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)\s*$/i, "").trim(); }
+  function labelMicro() {
+    var piste = micro.flux && micro.flux.getAudioTracks()[0], o = choixMicro.options[choixMicro.selectedIndex];
+    return piste ? piste.label : (o && o.value ? o.textContent.replace(/^Micro : /, "") : "");
+  }
   function majMicroNom() {
-    var el = $("micro-nom"), piste = micro.flux && micro.flux.getAudioTracks()[0], o = choixMicro.options[choixMicro.selectedIndex];
-    var nom = nomMicro(piste ? piste.label : (o ? o.textContent.replace(/^Micro : /, "") : "")) || "par défaut";
-    el.innerHTML = (piste ? "micro ouvert : " : "micro : ") + "<b>" + echapper(nom) + "</b>";
-    el.classList.toggle("ouvert", !!piste);
-    el.title = (piste ? "Micro ouvert : " + piste.label : "Micro choisi : " + nom) + ". Son nom est noté avec chaque prise (index.json).";
+    var el = $("micro-nom"), piste = micro.flux && micro.flux.getAudioTracks()[0];
+    var nom = nomMicro(labelMicro()) || "par défaut", att = microAttendu(courantBloc), faux = !!att && !microOk();
+    el.innerHTML = (piste ? "micro ouvert : " : "micro : ") + "<b>" + echapper(nom) + "</b>" + (att ? " · ce bloc : <b>" + echapper(att) + "</b>" : "");
+    el.classList.toggle("ouvert", !!piste && !faux);
+    el.classList.toggle("faux", faux);
+    el.title = (piste ? "Micro ouvert : " + piste.label : "Micro choisi : " + nom) + ". Son nom est noté avec chaque prise (index.json)." +
+               (att ? " Ce bloc est pour le micro " + att + (faux ? " : ce n'est pas lui !" : ".") : "");
+  }
+  // ---- Le micro que demande un bloc : son titre le nomme (« tm-01 · Micro A50 (casque) », « tm-02 · Micro DJI … ») ----
+  // En arrivant sur un tel bloc : si le micro ne correspond pas, la page le choisit dans la liste quand il y est ;
+  // pendant l'écoute, elle met l'écoute en pause. Espace sur un bloc au mauvais micro demande une seconde pression.
+  var confirmeMicro = null, demandeMicro = null;
+  function microAttendu(ib) { var b = blocs[ib], m = b && /\bmicro\s+([A-Za-z0-9][\w-]*)/i.exec(b.titre || ""); return m ? m[1] : null; }
+  function microOk() {
+    var att = microAttendu(courantBloc), l = labelMicro();
+    return !att || !l || l.toUpperCase().indexOf(att.toUpperCase()) >= 0 || (confirmeMicro === courantBloc);
+  }
+  function optionMicro(att) { return [].filter.call(choixMicro.options, function (o) { return o.value && o.textContent.toUpperCase().indexOf(att.toUpperCase()) >= 0; })[0] || null; }
+  function verifierMicroBloc() {
+    majMicroNom();
+    var att = microAttendu(courantBloc), b = blocs[courantBloc];
+    if (!att || microOk()) return;
+    var opt = optionMicro(att), actuel = nomMicro(labelMicro());
+    if (ecoute) {
+      arreterReco().then(function () { if (opt) choixMicro.value = opt.value; majMicroNom(); });
+      dire("⏸ " + b.id + " est pour le micro " + att + ", et le micro ouvert est « " + actuel + " » : j'ai mis l'écoute en pause" +
+           (opt ? " et choisi « " + nomMicro(opt.textContent.replace(/^Micro : /, "")) + " » dans la liste. Espace pour reprendre." : ". Choisis le " + att + " dans la liste « Micro », puis Espace (ou Espace deux fois pour garder celui-ci)."), true);
+    } else if (opt) {
+      choixMicro.value = opt.value; majMicroNom();
+      dire(b.id + " est pour le micro " + att + " : je l'ai choisi dans la liste « Micro » (" + nomMicro(opt.textContent.replace(/^Micro : /, "")) + ").");
+    } else {
+      dire("⚠ " + b.id + " est pour le micro " + att + ", et le micro choisi est « " + actuel + " ». Choisis le " + att + " dans la liste « Micro » avant d'enregistrer.", true);
+    }
   }
   var silenceDepuis = 0;
   function mesurer(t) {
@@ -614,7 +654,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   // Vosk reçoit exactement les mêmes échantillons : ses horaires de mots (en secondes) donnent donc des positions exactes.
   var rec = null;
   function creerEnregistreur(sr) {
-    var r = { sr: sr, n: 0, morceaux: [], garde: 180, borne: 0, finPrec: 0, file: [], plancher: -60, derniereVoix: -1e12,
+    var r = { sr: sr, n: 0, morceaux: [], garde: 180, pertes: [], perduN: 0, doublons: 0, capture: "", borne: 0, finPrec: 0, file: [], plancher: -60, derniereVoix: -1e12,
               finalA: null, lecture: false, journal: [], tempsMots: [], dernierFinalN: -1, enonceDebut: 0, envois: [], reco: null, demandeA: -1 };
     r.debutDispo = function () { return r.morceaux.length ? r.morceaux[0].d : r.n; };
     r.extraire = function (a, b) {
@@ -660,6 +700,11 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     if (r.reco && r.n - r.derniereVoix >= 0.25 * r.sr && r.derniereVoix > r.demandeA && r.dernierFinalN < r.derniereVoix) {
       var attend = (r.file.length && !r.file[0].pret) || (r.envois.length && r.dernierFinalN < r.envois[0].finS);
       if (attend) { r.demandeA = r.derniereVoix; try { r.reco.retrieveFinalResult(); } catch (e) {} }
+    }
+    // Un morceau attend ses horaires depuis 1,5 s sans que la voix ait fait de vraie pause (un souffle entre deux phrases
+    // compte comme de la voix) : on demande quand même le résultat final, plutôt que de couper sans horaires à l'échéance.
+    if (r.reco && r.file.length && !r.file[0].pret && !r.file[0].demande && r.n - r.file[0].V >= 1.5 * r.sr) {
+      r.file[0].demande = true; try { r.reco.retrieveFinalResult(); } catch (e) {}
     }
     traiterFile(r, false);
     traiterEnvois(r, false);
@@ -849,7 +894,8 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     if (!TEMPS_VOSK) return null;
     var L = c.L, borne = Math.max(c.borneNav, r.finPrec) - 0.05 * r.sr, s = null, e = null;
     var tz = mots[L.dernierReel] && mots[L.dernierReel].t;
-    if (tz && tz.s >= borne && tz.e <= c.V + 0.6 * r.sr && tz.e >= c.V - 6 * r.sr) e = tz.e;
+    // (jusqu'à 2 s après la validation : avec la grammaire, Vosk complète un long mot avant qu'il soit fini de dire)
+    if (tz && tz.s >= borne && tz.e <= c.V + 2 * r.sr && tz.e >= c.V - 6 * r.sr) e = tz.e;
     // le début : la suite continue de mots horodatés qui mène au dernier (trous de moins de 2,5 s), si elle part des deux premiers mots
     var prevT = null, q0 = -1;
     for (var q = L.reels.length - 1; q >= 0; q--) {
@@ -1018,7 +1064,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     r.finPrec = finS;
     info.debut = debutS / sr; info.fin = finS / sr; info.duree = (finS - debutS) / sr; info.methode = methode; info.seuil = +thr.toFixed(1);
     DEBUG.coupes.push(info);
-    r.envois.push({ L: L, x: morceau, debutS: debutS, finS: finS, limite: r.n + 10 * sr, info: { mode: "suivi", methode: methode, texte: c.texte, micro: r.micro } });
+    r.envois.push({ L: L, x: morceau, debutS: debutS, finS: finS, limite: r.n + 10 * sr, info: { mode: "suivi", methode: methode, texte: c.texte, micro: r.micro, perte_ms: perteDans(r, debutS, finS) } });
     traiterEnvois(r, false);
   }
   function traiterEnvois(r, forcer) {
@@ -1065,23 +1111,43 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
       return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.erreur || ("erreur " + r.status)); return j; });
     });
   }
+  // Une prise part toujours en 48 kHz (nettoie_voix.py et le mix l'exigent). Si le micro donne une autre fréquence, la
+  // conversion se fait hors ligne par le décodeur de Chrome (rééchantillonnage de qualité), sans horloge en jeu.
+  var FREQ_PRISE = 48000;
+  function en48k(x, sr) {
+    if (sr === FREQ_PRISE) return Promise.resolve(x);
+    var n = x.length, buf = new ArrayBuffer(44 + n * 4), v = new DataView(buf), u = new Uint8Array(buf);
+    function s(o, t) { for (var i = 0; i < t.length; i++) u[o + i] = t.charCodeAt(i); }
+    s(0, "RIFF"); v.setUint32(4, 36 + n * 4, true); s(8, "WAVE"); s(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 3, true); v.setUint16(22, 1, true);
+    v.setUint32(24, sr, true); v.setUint32(28, sr * 4, true); v.setUint16(32, 4, true); v.setUint16(34, 32, true); s(36, "data"); v.setUint32(40, n * 4, true);
+    new Float32Array(buf, 44).set(x);
+    return new OfflineAudioContext(1, 1, FREQ_PRISE).decodeAudioData(buf).then(function (b) { return new Float32Array(b.getChannelData(0)); });
+  }
   function envoyerPrise(L, x, sr, info, dejaCompte) {
     if (!dejaCompte) { L.attente++; majLigne(L); }
+    return en48k(x, sr).then(function (y) { return envoyerPrise48(L, y, FREQ_PRISE, info, x, sr); }, function (e) {
+      L.attente = Math.max(0, L.attente - 1); L.echecs.push({ x: x, sr: sr, info: info }); majLigne(L);
+      dire("La prise de " + L.id + ", ligne " + L.num + " n'a pas pu être convertie en 48 kHz (" + e.message + "). ⚠ dans sa marge pour réessayer.", true);
+    });
+  }
+  function envoyerPrise48(L, x, sr, info, xOrig, srOrig) {
     var blob = wav24(x, sr);
     var h = { "Content-Type": "audio/wav", "X-Texte": encodeURIComponent(info.texte || L.texte), "X-Transcription": encodeURIComponent(info.transcription || ""),
-              "X-Mode": info.mode, "X-Methode": encodeURIComponent(info.methode || ""), "X-Micro": encodeURIComponent(info.micro || "") };
+              "X-Mode": info.mode, "X-Methode": encodeURIComponent(info.methode || ""), "X-Micro": encodeURIComponent(info.micro || ""),
+              "X-Perte-Ms": String(Math.max(0, Math.round(info.perte_ms || 0))) };
     return requete("POST", "/prise?bloc=" + encodeURIComponent(L.id) + "&ligne=" + L.num, blob, h).then(function (j) {
       L.attente = Math.max(0, L.attente - 1);
-      L.prises.push({ k: j.k, duree: j.duree, libre: j.libre, transcription: j.transcription, texte: j.texte, methode: j.methode, micro: j.micro });
+      L.prises.push({ k: j.k, duree: j.duree, libre: j.libre, transcription: j.transcription, texte: j.texte, methode: j.methode, micro: j.micro, perte_ms: j.perte_ms });
       if (analyse.active) L.analyseK = j.k;   // le drapeau d'une autre prise disparaît : « analyse… » en attendant
       DEBUG.prises.push(j); majLigne(L); majFichier();
       suivreAnalyse(L, j.k);
       dire("✓ " + L.id + ", ligne " + L.num + " : prise p" + j.k + " enregistrée (" + fr(j.duree, 2) + " s" + (j.libre ? ", libre" : "") + ")." +
+           (j.perte_ms > 0 ? " Attention : " + j.perte_ms + " ms de son perdu dans cette prise, refais-la." : "") +
            (j.transcription ? " Entendu : « " + j.transcription + " »" : ""));
       verifierBlocComplet(L);
       return j;
     }).catch(function (err) {
-      L.attente = Math.max(0, L.attente - 1); L.echecs.push({ x: x, sr: sr, info: info }); majLigne(L);
+      L.attente = Math.max(0, L.attente - 1); L.echecs.push({ x: xOrig, sr: srOrig, info: info }); majLigne(L);
       dire("La prise de " + L.id + ", ligne " + L.num + " n'a pas pu être envoyée (" + err.message + "). Clique sur ⚠ dans sa marge pour réessayer.", true);
     });
   }
@@ -1452,7 +1518,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
       DEBUG.coupes.push({ bloc: lb.L.id, ligne: lb.L.num, regle: "libre", raison: raison, debut: debutS / sr, fin: finS / sr, duree: (finS - debutS) / sr, seuil: +thr.toFixed(1), methode: "libre" });
       libre = null; lb.L.el.classList.remove("libre");
       lb.L.lecture.validee = true; majLigne(lb.L);
-      envoyerPrise(lb.L, morceau, sr, { mode: "libre", methode: "libre-" + raison, transcription: trans.join(" "), texte: lb.L.texte, micro: r.micro });
+      envoyerPrise(lb.L, morceau, sr, { mode: "libre", methode: "libre-" + raison, transcription: trans.join(" "), texte: lb.L.texte, micro: r.micro, perte_ms: perteDans(r, debutS, finS) });
       var suite = prochaineNonFaite(lb.L);
       if (suite) { reinitLecture(suite); allerA(suite.premierReel, true, false); } else afficher(true);
       if (!lb.etaitEcoute) arreterReco();
@@ -1600,18 +1666,104 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   }
   // Branche le son du micro : enregistreur + (si Vosk) reconnaissance, sur les mêmes échantillons.
   function brancher(m, avecVosk) {
-    var sess = { micro: m, rec: creerEnregistreur(m.ctx.sampleRate), reco: null, noeud: null };
+    var sess = { micro: m, rec: creerEnregistreur(m.fr || m.ctx.sampleRate), reco: null, noeud: null, lecteur: null, fini: false,
+                 lot: [], lotN: 0, t0: performance.now() };
     var piste = m.flux && m.flux.getAudioTracks()[0]; sess.rec.micro = (piste && piste.label) || "";
     if (avecVosk) attacherReco(sess);
-    sess.noeud = m.ctx.createScriptProcessor(4096, 1, 1);
-    sess.noeud.onaudioprocess = function (e) {
-      var copie = new Float32Array(e.inputBuffer.getChannelData(0));
-      recevoir(sess.rec, copie);
-      if (sess.reco) { try { sess.reco.acceptWaveformFloat(sess.rec.lecture ? new Float32Array(copie.length) : copie, m.ctx.sampleRate); } catch (err) {} }
-    };
-    var muet = m.ctx.createGain(); muet.gain.value = 0;
-    m.src.connect(sess.noeud); sess.noeud.connect(muet); muet.connect(m.ctx.destination);
+    if (window.MediaStreamTrackProcessor && PARAMS.get("capture") !== "worklet") capturePiste(sess, piste);
+    else captureWorklet(sess, m);
     return sess;
+  }
+  // ---- Capture sans perte (30/11/2026) ----
+  // Le ScriptProcessor perdait des morceaux de 128 échantillons : (1) quand le fil principal était occupé (texte, Vosk,
+  // défilement), (2) à la conversion entre l'horloge du micro et celle du contexte audio (fréquence imposée à 48 kHz,
+  // ou micro et sortie son sur deux horloges, comme le DJI). On lit donc la piste du micro elle-même
+  // (MediaStreamTrackProcessor) : pas d'AudioContext sur ce chemin, les trames de 10 ms attendent dans le flux tant que le
+  // fil principal est pris, et chacune porte son horodatage. Un trou dans les horodatages = du son perdu : il est compté,
+  // et remplacé par autant de silence pour que les positions des coupes restent justes.
+  function capturePiste(sess, piste) {
+    var r = sess.rec, attendu = null, tmp = null;
+    var lecteur = sess.lecteur = new MediaStreamTrackProcessor({ track: piste, maxBufferSize: 3000 }).readable.getReader();
+    r.capture = "piste";
+    var lire = function () {
+      lecteur.read().then(function (o) {
+        if (o.done || sess.fini) return;
+        var ad = o.value, n = ad.numberOfFrames, nc = ad.numberOfChannels, frAd = ad.sampleRate, x = new Float32Array(n);
+        if (!r.n && !sess.lotN && ad.sampleRate !== r.sr) r.sr = ad.sampleRate;   // la fréquence réelle de la piste
+        ad.copyTo(x, { planeIndex: 0, format: "f32-planar" });
+        if (nc > 1) {   // mono : la moyenne des canaux, comme le faisait Web Audio
+          tmp = tmp && tmp.length === n ? tmp : new Float32Array(n);
+          for (var c = 1; c < nc; c++) { ad.copyTo(tmp, { planeIndex: c, format: "f32-planar" }); for (var i = 0; i < n; i++) x[i] += tmp[i]; }
+          for (var i2 = 0; i2 < n; i2++) x[i2] /= nc;
+        }
+        var ts = ad.timestamp; ad.close();
+        if (attendu != null) {
+          var ecart = Math.round((ts - attendu) / 1e6 * r.sr);
+          if (ecart > n / 2) { perteSon(sess, ecart); }              // trou : son perdu avant nous
+          else if (ecart < -n / 2) { r.doublons += n; lire(); return; }   // trame déjà reçue : ignorée
+        }
+        attendu = ts + n / frAd * 1e6;   // (lu avant close() : après, AudioData ne dit plus rien)
+        injecter(sess, x);
+        lire();
+      }).catch(function (e) { if (!sess.fini) { DEBUG.erreurs.push("capture : " + e); dire("La capture du micro s'est arrêtée (" + e.message + ") : Espace deux fois pour relancer.", true); } });
+    };
+    lire();
+  }
+  // Secours (navigateur sans MediaStreamTrackProcessor, ou ?capture=worklet) : un AudioWorklet sur le fil audio, contexte à
+  // la fréquence de la piste. Il ne dépend plus du fil principal, mais reste sur l'horloge du contexte.
+  function captureWorklet(sess, m) {
+    var r = sess.rec; r.capture = "worklet";
+    var code = "registerProcessor('capture-prompteur', class extends AudioWorkletProcessor { constructor() { super(); this.b = new Float32Array(2048); this.n = 0; }" +
+      " process(e) { const x = e[0] && e[0][0]; if (!x) return true; this.b.set(x, this.n); this.n += x.length;" +
+      " if (this.n >= 2048) { this.port.postMessage(this.b, [this.b.buffer]); this.b = new Float32Array(2048); this.n = 0; } return true; } });";
+    m.ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: "application/javascript" }))).then(function () {
+      if (sess.fini) return;
+      var nd = sess.noeud = new AudioWorkletNode(m.ctx, "capture-prompteur", { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: "explicit" });
+      nd.port.onmessage = function (e) { if (!sess.fini) injecter(sess, e.data); };
+      var muet = m.ctx.createGain(); muet.gain.value = 0;
+      m.src.connect(nd); nd.connect(muet); muet.connect(m.ctx.destination);
+    }).catch(function (e) { DEBUG.erreurs.push("worklet : " + e); dire("La capture du micro n'a pas pu démarrer (" + e.message + ").", true); });
+  }
+  // Les échantillons vont par lots d'environ 4 096 (85 ms) à l'enregistreur et à Vosk, comme avant.
+  function injecter(sess, x) {
+    sess.lot.push(x); sess.lotN += x.length;
+    if (sess.lotN >= 4096) viderLot(sess);
+  }
+  function viderLot(sess) {
+    if (!sess.lotN) return;
+    var y = new Float32Array(sess.lotN), o = 0;
+    sess.lot.forEach(function (z) { y.set(z, o); o += z.length; });
+    sess.lot = []; sess.lotN = 0;
+    var r = sess.rec;
+    recevoir(r, y);
+    if (sess.reco) { try { sess.reco.acceptWaveformFloat(r.lecture ? new Float32Array(y.length) : y, r.sr); } catch (err) {} }
+    if (performance.now() - (sess.affichePerte || 0) > 1000) { sess.affichePerte = performance.now(); majPerte(sess); }
+  }
+  // Son perdu : du silence à sa place (Vosk compris), pour que les positions de l'enregistreur et de Vosk restent celles du temps réel.
+  function perteSon(sess, n) {
+    viderLot(sess);
+    var r = sess.rec; r.pertes.push({ n: r.n, len: n }); r.perduN += n;
+    for (var o = 0; o < n; o += 4096) injecter(sess, new Float32Array(Math.min(4096, n - o)));
+    viderLot(sess);
+    majPerte(sess);
+  }
+  // « son perdu : 0 ms » sous le vumètre ; au survol : échantillons reçus et temps écoulé, statistiques de la piste
+  function majPerte(sess) {
+    var r = sess.rec; if (!r || session !== sess) return;
+    var ms = Math.round(r.perduN / r.sr * 1000), piste = sess.micro.flux && sess.micro.flux.getAudioTracks()[0], st = null;
+    try { st = piste && piste.stats; } catch (e) {}
+    var avant = st ? Math.max(0, Math.round((st.totalFramesDuration || 0) - (st.deliveredFramesDuration || 0))) : 0;
+    var el = vuInfo.querySelector(".perdu");
+    if (!el) { el = document.createElement("span"); el.className = "perdu"; vuInfo.appendChild(document.createTextNode(" · ")); vuInfo.appendChild(el); }
+    el.textContent = "son perdu : " + (ms + avant) + " ms";
+    el.classList.toggle("oui", ms + avant > 0);
+    var ecoule = (performance.now() - sess.t0) / 1000, recu = (r.n + sess.lotN) / r.sr;
+    el.title = "Capture : " + (r.capture === "piste" ? "piste du micro (MediaStreamTrackProcessor)" : "AudioWorklet") + ", " + r.sr + " Hz. Reçu " + recu.toFixed(1) +
+      " s pour " + ecoule.toFixed(1) + " s écoulées. Trous : " + r.pertes.length + " (" + ms + " ms)" + (st ? ", perdu avant la page : " + avant + " ms" : "") + ".";
+  }
+  function perteDans(r, a, b) {   // son perdu (ms) entre les échantillons a et b
+    var n = 0; r.pertes.forEach(function (p) { n += Math.max(0, Math.min(b, p.n + p.len) - Math.max(a, p.n)); });
+    return Math.round(n / r.sr * 1000);
   }
   // Le module de reconnaissance de la session, avec la grammaire du texte actuel. De nouveau quand le texte change (ligne
   // réécrite pendant l'écoute) : le nouveau prend la suite au prochain échantillon (ses horaires sont décalés d'autant),
@@ -1661,6 +1813,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
       return ouvrirMicro().then(function (m) {
         surveiller();
         session = brancher(m, true); rec = session.rec; recoVosk = session.reco; noeudVosk = session.noeud;
+        if (!microOk()) setTimeout(verifierMicroBloc, 0);
         dejaVus = 0; nouvelEnonce = true;
         ecoute = true; voyant.className = "ecoute"; msg.textContent = "je suis ta voix (hors ligne)"; $("b-ecoute").classList.add("actif");
         var gr = !GRAMMAIRE ? " Reconnaissance libre (?grammaire=0)." : lexique ? " Reconnaissance guidée par le texte."
@@ -1724,8 +1877,11 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     var r = sess.rec; DEBUG.dernierRec = r;
     return new Promise(function (ok) {
       var finir = function () {
+        try { viderLot(sess); } catch (e) {}
+        sess.fini = true;
         try { traiterFile(r, true); traiterEnvois(r, true); } catch (e) {}
-        if (sess.noeud) { try { sess.noeud.disconnect(); } catch (e) {} sess.noeud.onaudioprocess = null; }
+        if (sess.lecteur) { try { sess.lecteur.cancel(); } catch (e) {} }
+        if (sess.noeud) { try { sess.noeud.disconnect(); } catch (e) {} if (sess.noeud.port) sess.noeud.port.onmessage = null; }
         if (sess.reco) { try { sess.reco.remove(); } catch (e) {} }
         fermerMicroObjet(sess.micro); ok();
       };
@@ -1820,6 +1976,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
            (L ? "Je reprends à " + L.id + ", ligne " + L.num + "." : "Toutes les lignes ont une prise.") +
            (conflits.length ? " Réécritures ignorées (le texte de référence a changé) : " + conflits.join(", ") + "." : ""), conflits.length > 0);
       majBlocEcoute();
+      if (microAttendu(courantBloc)) listerMicros().then(function () { setTimeout(verifierMicroBloc, 0); });   // la page s'ouvre sur un bloc qui nomme son micro
     }).catch(function () {
       serveur.ok = false;
       dire("Serveur d'enregistrement absent : le suivi marche, mais rien n'est enregistré. Lance lancer_prompteur.ps1 (page sur http://127.0.0.1:8778/).", true);
@@ -1832,6 +1989,16 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     document.documentElement.style.setProperty("--taille", Math.max(28, Math.min(110, t + d)) + "px"); afficher(false);
   }
   function basculerEcoute() {
+    if (!ecoute && !libre && !auto && !microOk()) {
+      var att = microAttendu(courantBloc);
+      if (demandeMicro && demandeMicro.ib === courantBloc && performance.now() - demandeMicro.t < 8000) { confirmeMicro = courantBloc; demandeMicro = null; majMicroNom(); }
+      else {
+        demandeMicro = { ib: courantBloc, t: performance.now() };
+        dire("⚠ " + blocs[courantBloc].id + " est pour le micro " + att + ", et le micro choisi est « " + nomMicro(labelMicro()) + " ». Choisis le " + att +
+             " dans la liste « Micro », ou rappuie sur Espace pour enregistrer quand même avec celui-ci.", true);
+        return;
+      }
+    }
     if (revue) finirRevue(true);
     if (libre) { finirLibre("appui"); return; }
     if (auto) arreterAuto();
@@ -1846,6 +2013,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   $("b-plus").onclick = function () { taille(6); };
   choix.onchange = function () { allerA(premierMotDuBloc(+choix.value), false, true); };
   choixMicro.onchange = function () {
+    majMicroNom();
     if (ecoute) { arreterReco().then(function () { demarrerReco().catch(function () {}); }); }
     else if (auto) { ouvrirMicro().then(surveiller).catch(function () {}); }
   };
@@ -1943,7 +2111,8 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   DEBUG.changerTexte = changerTexte;
   DEBUG.texte = function () { return { lecture: DATA.lecture || null, source: DATA.source, blocs: blocs.length, liste: [].map.call(choixTexte.options, function (o) { return o.value; }), choisi: choixTexte.value,
     groupes: [].map.call(choix.querySelectorAll("optgroup"), function (g) { return { acte: g.label, blocs: [].map.call(g.children, function (o) { return blocs[+o.value].id; }) }; }) }; };
-  DEBUG.micro = function () { return { affiche: $("micro-nom").textContent, ouvert: $("micro-nom").classList.contains("ouvert"), rec: rec ? rec.micro : null }; };
+  DEBUG.micro = function () { return { affiche: $("micro-nom").textContent, ouvert: $("micro-nom").classList.contains("ouvert"), faux: $("micro-nom").classList.contains("faux"),
+                                       attendu: microAttendu(courantBloc), rec: rec ? rec.micro : null, ecoute: ecoute }; };
   DEBUG.grammaire = function (opt) { return grammaireVosk(opt); };
   DEBUG.horsLexique = function () { return Object.keys(horsLexique); };
   DEBUG.chargerLexique = function () { return chargerLexique().then(function (x) { return x ? x.size : 0; }); };
@@ -1956,6 +2125,10 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     var x = r.extraire(a * r.sr, b * r.sr);
     return new Promise(function (ok) { var fr_ = new FileReader(); fr_.onload = function () { ok({ debut: Math.max(a * r.sr, r.debutDispo()) / r.sr, sr: r.sr, wav: String(fr_.result).split(",")[1] }); }; fr_.readAsDataURL(wav24(x, r.sr)); });
   };
+  DEBUG.simulerPerte = function (ms) { if (!session) return false; perteSon(session, Math.round(ms / 1000 * session.rec.sr)); return true; };   // tests : un trou de ms millisecondes
+  DEBUG.perte = function () { var r = rec || DEBUG.dernierRec; return r ? { capture: r.capture, sr: r.sr, perdu_ms: Math.round(r.perduN / r.sr * 1000), trous: r.pertes.length, doublons: r.doublons, affiche: (vuInfo.querySelector(".perdu") || {}).textContent || null } : null; };
+  // Son brut de l'enregistreur (Float32, sans WAV) pour les tests : [a, b) en échantillons depuis le début de l'écoute
+  DEBUG.brut = function (a, b) { var r = rec || DEBUG.dernierRec; return r ? { debut: Math.max(a, r.debutDispo()), x: r.extraire(a, b) } : null; };
   DEBUG.motsVosk = function () { var r = rec || DEBUG.dernierRec; return r ? r.tempsMots.map(function (w) { return [w.w, +(w.s / r.sr).toFixed(3), +(w.e / r.sr).toFixed(3)]; }) : null; };
 
   construire(); ajusterScene(); allerA(0, false); listerMicros();

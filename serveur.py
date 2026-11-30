@@ -30,7 +30,8 @@ Points d'accès :
   GET  /assemblage?bloc=a1-03               le bloc assemblé (WAV)
   POST /prise?bloc=a1-03&ligne=3            corps = WAV mono 24 bits ; écrit <racine>/<bloc>/<bloc>_l03_p<k>.wav
        en-têtes facultatifs (encodés en URL) : X-Texte (texte lu), X-Transcription (ce que Vosk a entendu),
-       X-Mode (« suivi » ou « libre »), X-Methode (comment la coupe a été trouvée), X-Micro (nom du micro)
+       X-Mode (« suivi » ou « libre »), X-Methode (comment la coupe a été trouvée), X-Micro (nom du micro),
+       X-Perte-Ms (son perdu par la capture pendant la prise, en ms : « perte_ms » dans index.json)
        puis met l'analyse de la prise en file (voir plus bas) ; la réponse n'attend pas l'analyse
   POST /choisir?bloc=…&ligne=…&prise=…      prise=0 : revenir à « la dernière »
   POST /assembler?bloc=…[&blanc=0.25&blanc_long=0.6]
@@ -996,6 +997,10 @@ class Prompteur(http.server.SimpleHTTPRequestHandler):
         corps = self.lire_corps()
         sr, _, brut = lire_wav(corps)
         duree = round(len(brut) / 3 / sr, 3)
+        try:
+            perte = max(0, min(10 ** 6, int(float(self.headers.get("X-Perte-Ms") or 0))))
+        except ValueError:
+            perte = 0
         meta = {
             "duree": duree,
             "frequence": sr,
@@ -1004,6 +1009,7 @@ class Prompteur(http.server.SimpleHTTPRequestHandler):
             "libre": self.entete_texte("X-Mode", 20) == "libre",
             "methode": self.entete_texte("X-Methode", 60),
             "micro": self.entete_texte("X-Micro", 200),
+            "perte_ms": perte,
             "date": maintenant(),
         }
         with VERROU:
@@ -1021,8 +1027,8 @@ class Prompteur(http.server.SimpleHTTPRequestHandler):
             d.ecrire_json("index.json", idx)
             if self.qualite:
                 self.qualite.ajouter(f"{b}/{l}/{k}")   # en file sous le verrou : un changement de texte attend son analyse
-        self.log_message("prise %s ligne %d p%d (%.2f s%s%s)", b, l, k, duree, ", libre" if meta["libre"] else "",
-                         ", " + meta["micro"] if meta["micro"] else "")
+        self.log_message("prise %s ligne %d p%d (%.2f s%s%s%s)", b, l, k, duree, ", libre" if meta["libre"] else "",
+                         ", " + meta["micro"] if meta["micro"] else "", f", SON PERDU {perte} ms" if perte else "")
         return {"bloc": b, "ligne": l, "k": k, "fichier": os.path.relpath(fichier, d.racine), **meta}
 
     def marquer_qualite(self, p):

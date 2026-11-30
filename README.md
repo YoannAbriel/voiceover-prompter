@@ -28,6 +28,8 @@ Le serveur fait contrôler chaque nouvelle prise, en arrière-plan, par `pipelin
 ## Utiliser
 0. **Texte** (liste en haut à gauche) : le texte à lire. En changer ouvre son dossier de prises (index, qualité, réécritures, analyse), puis la page se recharge. C'est refusé pendant l'écoute ou l'envoi d'une prise ; si une prise est en cours d'analyse, le serveur attend qu'elle finisse (20 s au plus).
    - **Le micro** : son nom est affiché dans la barre (en vert quand il est ouvert) et **noté avec chaque prise** (`micro` dans `index.json`, et en petit dans la liste des prises ★, et à la réécoute), pour comparer deux micros à coup sûr.
+   - **Un bloc dont le titre nomme un micro** (« tm-01 · Micro A50 », « tm-02 · Micro DJI ») : la barre passe au rouge si ce n'est pas lui. En arrivant sur le bloc, la page le choisit dans la liste s'il y est ; pendant l'écoute, elle met l'écoute en pause. Espace avec un autre micro demande une seconde pression.
+   - **« son perdu : 0 ms »** sous le vumètre : le son que la capture n'a pas reçu (trous dans les horodatages de la piste). Une prise qui en contient le dit, et `index.json` le note (`perte_ms`) : à refaire.
 1. Choisir son micro dans la liste, puis **Espace** pour suivre la voix.
 2. Lire normalement : chaque ligne validée devient une prise, coupée sur les horaires des mots, en WAV mono 24 bits.
    - La reconnaissance n'écoute que les mots du texte (grammaire de Vosk, voir « Règles apprises ») ; `?grammaire=0` dans l'adresse la rend libre, pour comparer.
@@ -53,7 +55,7 @@ Au rechargement, la page reprend à la première ligne pas encore enregistrée.
 ## Fichiers produits (dans la racine des prises)
 - `<bloc>/<bloc>_lNN_pK.wav` : une prise par ligne (NN = numéro de ligne dans le bloc), K jamais réutilisé.
 - `<bloc>_moi.wav` : le bloc assemblé.
-- `index.json` : les prises, la prise choisie, le texte lu, la transcription Vosk, la méthode de coupe, le micro, les prises libres.
+- `index.json` : les prises, la prise choisie, le texte lu, la transcription Vosk, la méthode de coupe, le micro, le son perdu (`perte_ms`), les prises libres. Les prises sont toujours en 48 kHz, 24 bits, mono.
 - `modifications.json` : les lignes réécrites (origine, nouveau texte, historique). Elles sont à reporter dans le texte de référence après vérification des faits.
 - `qualite.json` : le contrôle de chaque prise (« refaire », « ecouter » ou « ok », raisons, mesures, « ignorée », « manuel »), écrit par `controle_voix.py`, par « ignorer » et par X (`manuel: true` : signalée à la main).
 
@@ -93,4 +95,15 @@ Le serveur n'écoute que sur 127.0.0.1, valide les noms de bloc et de ligne, ref
 - **Ne jamais mélanger deux dossiers de prises** : toute écriture de la page porte l'identifiant de son texte (`X-Lecture`) ; le serveur refuse (409) si ce n'est plus le sien, et refuse une prise d'un bloc absent du texte ouvert. Une page restée ouverte sur l'ancien texte n'écrit donc jamais dans le nouveau dossier.
   - La mise en file de l'analyse d'une nouvelle prise se fait sous le même verrou que l'écriture : un changement de texte attend son analyse.
 - **Un refus doit lire le corps de la demande avant de répondre** : sinon, pour une prise de quelques centaines de Ko, le client voit la connexion coupée (`ECONNRESET`, « Failed to fetch ») au lieu du message.
+- **Capture sans perte (30/11/2026).** L'ancien enregistreur (ScriptProcessor dans un AudioContext forcé à 48 kHz) perdait ou doublait des morceaux de 128 échantillons : des « petites coupures » à l'écoute (environ 5 par minute avec le DJI, 0,85 avec le A50).
+  - Deux causes, mesurées au faux micro sur un sinus pur (une rupture = une pointe du résidu de la prédiction linéaire, à l'échantillon près) :
+    1. le ScriptProcessor tourne sur le fil principal : quand la page est occupée (texte, Vosk, défilement), des tampons se perdent. Contexte à la fréquence de la piste : 0 rupture au repos, 69 en 30 s avec une charge ;
+    2. la conversion entre l'horloge (et la fréquence) du micro et celle du contexte audio, qui suit la sortie son : 58 ruptures en 38 s **sans aucune charge** quand le contexte est forcé à 48 kHz et la piste à 44,1 kHz. C'est le cas du DJI (son horloge n'est pas celle de la carte son).
+  - **Choix : lire la piste du micro elle-même** (`MediaStreamTrackProcessor`). Pas d'AudioContext sur ce chemin, donc ni horloge de rendu ni conversion ; les trames de 10 ms attendent dans le flux quand le fil principal est pris ; chaque trame est horodatée, ce qui donne un compteur exact du son perdu. C'est plus simple qu'un AudioWorklet plus un worker plus un MediaRecorder recalé, et c'est le seul chemin à zéro rupture dans les mesures.
+  - Mesures sur 170 s, avec une charge lourde (calcul de 150 ms toutes les 400 ms, défilement toutes les 700 ms, blocage de 600 ms toutes les 3 s) : **ancien 867 ruptures (828 sur un multiple de 128), nouveau 0**. L'AudioWorklet (contexte à la fréquence de la piste) donne encore 2 ruptures en 60 s, d'une trame de 10 ms, à la conversion d'horloge : il ne reste qu'en secours (`?capture=worklet`, ou navigateur sans `MediaStreamTrackProcessor`).
+  - **`AudioData` ne dit plus rien après `close()`** (`sampleRate` vaut 0) : lire fréquence et horodatage avant.
+  - Les trames sont en stéréo chez certains micros : la moyenne des canaux, comme le faisait Web Audio.
+  - Le micro donne sa fréquence (le faux micro de Chrome : 44,1 kHz). Vosk et la coupe travaillent à cette fréquence ; chaque prise est convertie en 48 kHz par `decodeAudioData` d'un `OfflineAudioContext` (le rééchantillonneur de qualité de Chrome, hors ligne), parce que `nettoie_voix.py` et le mix exigent 48 kHz.
+  - Un trou dans les horodatages est remplacé par autant de silence (Vosk compris) : les positions des coupes restent celles du temps réel.
+- **Une coupe n'attend jamais ses horaires à l'aveugle** : si un souffle remplit la pause entre deux phrases, la page ne voit pas 0,25 s de silence et ne demandait pas le résultat final à Vosk ; la ligne était coupée à l'échéance (5 s) sans horaires, au milieu de « super-intelligence ». Après 1,5 s d'attente, le résultat final est demandé quand même. Et le dernier mot peut finir jusqu'à 2 s après la validation (avec la grammaire, Vosk complète un long mot avant qu'il soit fini de dire).
 - Variables pour les tests : `PROMPTEUR_TEXTES` (autre `textes.json`, pour des dossiers de prises copiés), `PROMPTEUR_ETAT` (autre `dernier_texte.json`), `PROMPTEUR_STUDIO` (dossier du studio, pour un serveur copié ailleurs). Le nom du faux micro de Chrome est « Fake Default Audio Input ».
