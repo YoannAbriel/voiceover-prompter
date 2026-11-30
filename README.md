@@ -9,11 +9,15 @@ powershell -ExecutionPolicy Bypass -File lancer_prompteur.ps1 [-Lecture chemin\l
 Le script prépare le texte (`prepare.py` lit un texte de lecture, `script/lecture_*.md`), démarre `serveur.py` sur **127.0.0.1:8778** dans une fenêtre réduite (la fermer arrête le serveur) et ouvre Chrome.
 Première installation : `python -I installer.py` télécharge la bibliothèque Vosk (5,8 Mo) et le modèle français (42 Mo), qui ne sont pas dans le dépôt.
 
+**Après une mise à jour du prompteur, fermer la fenêtre du serveur avant de relancer** : le script réutilise un serveur qui tourne déjà, et l'ancien serveur ne connaît pas les nouvelles adresses (`/lexique`, `manuel`). Recharger la page ne suffit pas.
+
 Le serveur fait contrôler chaque nouvelle prise, en arrière-plan, par `pipeline/son/controle_voix.py`. Ce script a besoin de numpy : le serveur prend le Python de la variable d'environnement `PROMPTEUR_PYTHON_NUMPY`, sinon celui de Blender 5.3. Sans lui, le prompteur marche comme avant, sans nouveaux drapeaux, et la fenêtre du serveur le dit.
 
 ## Utiliser
 1. Choisir son micro dans la liste, puis **Espace** pour suivre la voix.
 2. Lire normalement : chaque ligne validée devient une prise, coupée sur les horaires des mots, en WAV mono 24 bits.
+   - La reconnaissance n'écoute que les mots du texte (grammaire de Vosk, voir « Règles apprises ») ; `?grammaire=0` dans l'adresse la rend libre, pour comparer.
+   - Si tu enchaînes sur la ligne suivante avant que la ligne soit validée, la coupe tombe quand même dans le blanc entre les deux phrases.
 3. Dans la marge : ▶ (ou **P**) réécouter, ⟲ (ou **R**) refaire la ligne, **⌫** refaire la ligne précédente, ★ (ou **C**) choisir la prise, ✎ (ou **E**) réécrire la ligne, ◉ (ou **L**) prise libre, sans vérifier les mots.
 4. Fin de bloc : **A** assemble les prises choisies en un fichier par bloc.
 5. **↓ ↑** une ligne affichée, **Maj+↓ ↑** une phrase, **PgDn PgUp** un bloc, **M** miroir, **+ −** taille.
@@ -23,6 +27,11 @@ Le serveur fait contrôler chaque nouvelle prise, en arrière-plan, par `pipelin
    - **F** va à la prochaine ligne signalée, **Maj+F** à la précédente, sur son premier mot.
    - Après une prise, « analyse… » s'affiche quelques secondes à la place du drapeau.
    - La barre du haut compte les lignes signalées du bloc, puis de tout le texte (rouge / orange).
+   - **X** signale toi-même la prise qui sert (celle que tu viens de réécouter, sinon celle de la ligne) : drapeau rouge, « signalée par toi à l'écoute », même si le contrôle la trouve bonne ou qu'elle est ignorée. **X** de nouveau retire la marque ; le panneau du drapeau a aussi un bouton. Elle compte dans « à refaire », dans F et Maj+F. Une nouvelle prise de la ligne repart sans marque.
+8. **Revue rapide (V, ou le bouton « Revue »)** : la page réécoute à la suite les prises signalées (à refaire, à écouter ; sans les ignorées ni celles déjà marquées X), avec 0,5 s de blanc entre deux. Elle se place sur chaque ligne et donne ses raisons dans « État ».
+   - Pendant une prise ou le blanc qui la suit : **Entrée** bonne (la prise est « ignorée »), **X** à refaire (marque à la main), **→** passer, **←** réécouter la précédente, **Espace** pause, **Échap** (ou V) quitter. Sans touche, la suivante vient d'elle-même.
+   - **Maj+V** (ou « tout le bloc » coché) : toutes les prises du bloc courant, « ok » comprises, pour une écoute continue.
+   - À la fin, un résumé (« 12 bonnes, 5 à refaire, 3 passées ») ; F mène ensuite aux lignes signalées.
 
 Au rechargement, la page reprend à la première ligne pas encore enregistrée.
 
@@ -31,7 +40,7 @@ Au rechargement, la page reprend à la première ligne pas encore enregistrée.
 - `<bloc>_moi.wav` : le bloc assemblé.
 - `index.json` : les prises, la prise choisie, le texte lu, la transcription Vosk, la méthode de coupe, les prises libres.
 - `modifications.json` : les lignes réécrites (origine, nouveau texte, historique). Elles sont à reporter dans le texte de référence après vérification des faits.
-- `qualite.json` : le contrôle de chaque prise (« refaire », « ecouter » ou « ok », raisons, mesures, « ignorée »), écrit par `controle_voix.py` et par « ignorer ».
+- `qualite.json` : le contrôle de chaque prise (« refaire », « ecouter » ou « ok », raisons, mesures, « ignorée », « manuel »), écrit par `controle_voix.py`, par « ignorer » et par X (`manuel: true` : signalée à la main).
 
 ## Sécurité
 Le serveur n'écoute que sur 127.0.0.1, valide les noms de bloc et de ligne, refuse les hôtes et origines étrangers, ne liste aucun dossier, plafonne un envoi à 20 Mo et n'écrit que dans sa racine.
@@ -48,3 +57,19 @@ Le serveur n'écoute que sur 127.0.0.1, valide les noms de bloc et de ligne, ref
   - Il n'ouvre jamais `qualite.json` pendant une analyse. Un « ignorer » reçu à ce moment attend en mémoire, puis s'écrit sur une relecture du fichier.
 - Le caractère ⚑ s'affiche en émoji rouge sous Windows, quelle que soit la couleur demandée. Suivi du sélecteur U+FE0E (`⚑︎`), il redevient un caractère qui prend la couleur du style.
 - Le micro s'ouvre sans annulation d'écho, réduction de bruit ni gain automatique ; `?filtres=1` dans l'adresse les remet.
+- **Grammaire de Vosk (30/11/2026)** : le petit modèle français accepte, à la création du module de reconnaissance, une liste de phrases (JSON) à la place de son modèle de langue ; il en tire les paires de mots probables. Dans vosk-browser 0.0.8 : `new model.KaldiRecognizer(48000, JSON.stringify([...phrases, "[unk]"]))`.
+  - On donne chaque ligne du texte et chaque bloc d'un seul tenant (pour enchaîner les lignes), nombres en lettres (« 30 000 » → trente mille, « 1,3 » → un virgule trois, « % » → pour cent), plus `[unk]` pour ce qui n'est pas dans le texte.
+  - **Un mot absent du lexique du modèle est ignoré sans erreur.** Le lexique est la table des mots de `graph/Gr.fst` dans l'archive du modèle (135 769 mots) : le serveur la sert sur `GET /lexique`, et la page écrit chaque mot dans l'orthographe du modèle (« l'ia », « est-ce », « vingt-sept » y sont ; « s'automatise », « gardez-les » sont coupés).
+  - Les mots inconnus du modèle passent par leur forme dite, dans `DITS` en tête du script : METR → maître, GPT → j'ai pété, OpenAI → open aille, Anthropic → anthropique, superintelligence → super-intelligence, Kokotajlo → coco taille lo, 3D → trois dé. **À compléter pour un nouveau texte** : regarder `PROMPTEUR_DEBUG.horsLexique()` dans la console, et les transcriptions de `index.json`.
+  - Mesuré sur les 188 vraies prises du 30/11 : mots du texte retrouvés tels quels 88 % sans grammaire, 96 % avec ; lignes reconnues jusqu'à leur dernier mot 89 % avec l'ancienne page, 96 % maintenant ; « IA » 10 sur 21, puis 19 ; « AI » 1 sur 5, puis 5. Les variantes dans la grammaire (« y a » pour IA…) n'aident pas : seule la première forme y va.
+  - La grammaire ne fait pas mieux sur une fin de prise coupée trop court : c'est la coupe qu'il faut juste.
+  - Une ligne réécrite pendant l'écoute recrée le module avec la nouvelle grammaire ; ses horaires sont décalés du nombre d'échantillons déjà reçus.
+- **Suivi : un mot entendu peut valoir un mot du texte de plusieurs façons** (`correspond`) : le mot lui-même, une fin qui se prononce pareil (suit/suis, demi/demie, mesurer/mesure), un mot coupé en deux ou trois par le modèle (« super intelligence », « deep mind », « data centers »), une forme de `DITS` (« y a » ou « il y a » pour IA), une abréviation (« cm »), une élision collée (« dia » pour « d'IA »).
+  - Le préfixe de 5 lettres ne suffit plus si le mot entendu fait moins de la moitié du mot du texte : « super » validait « superintelligence », et la ligne se coupait au milieu du mot (a1-17 l6/l7).
+- **Coupe quand la suite a déjà été lue** (ligne validée par un mot de la ligne suivante, ou au silence après elle) : d'après les horaires de Vosk, A = fin du dernier mot de la ligne, B = premier mot entendu après A qui reprend le début des lignes suivantes (confirmé par le mot d'après). La coupe tombe dans le plus long blanc entre A et B ; les mots entendus entre les deux et rattachés à rien (« lire » pour « l'IA ») restent du côté de ce blanc. Jamais au-delà du début du premier mot suivant.
+  - Sans horaires, la fin estimée vient du dernier mot reconnu de la ligne, et la coupe va dans le plus long blanc avant le premier mot reconnu de la suivante.
+  - Le début ne tombe jamais après le début du premier mot selon Vosk : un premier mot dit doucement passe sous le seuil d'énergie.
+  - Test au faux micro sur les vraies prises (dix scénarios, dont quatre où la pause entre deux phrases est ramenée à 0,15 s) : 22 prises justes sur 26 avec l'ancienne page (elle met « pas grave » dans la prise de a1-13 l5, deux fois), 26 sur 26 avec la nouvelle, avec ou sans grammaire. Les défauts a1-17 l6/l7 et a1-09 l2 dépendaient du moment où arrivent les résultats de Vosk : le rejeu ne les reproduit pas, mais leurs causes sont corrigées (préfixe « super », coupe sans frontière).
+- Le faux micro de Chrome rejoue le fichier en boucle ; `%noloop` après son chemin (`--use-file-for-fake-audio-capture=fichier.wav%noloop`) le joue une fois.
+- **Signalement à la main** : `POST /qualite?…&manuel=1|0`, mêmes règles que « ignorer » (rien n'est écrit pendant une analyse). Une prise pas encore contrôlée mais en file d'analyse garde sa marque en mémoire, et elle est écrite à la fin de son analyse ; sans contrôle possible (pas de numpy), le serveur refuse (404). `controle_voix.py` doit garder `manuel` quand il recalcule, comme `ignoree`.
+- Une transcription peut contenir `[unk]` : la grammaire a entendu quelque chose qui n'est pas dans le texte (un mot ajouté).

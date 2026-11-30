@@ -18,6 +18,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
 #barre button, #barre select, #barre input { background: #1d1d1d; color: var(--fg); border: 1px solid #333; border-radius: 4px; padding: 6px 10px; font: inherit; cursor: pointer; max-width: 30vw; }
 #barre select { max-width: 19vw; }
 #barre input { width: 4.6em; padding: 6px 4px; cursor: text; }
+#barre input[type="checkbox"] { width: auto; margin: 0 2px 0 0; cursor: pointer; accent-color: var(--accent); }
 #barre button:hover, #barre button:focus-visible, #barre select:focus-visible, #barre input:focus-visible { border-color: var(--accent); outline: none; }
 #barre button.actif { background: #3a2a10; border-color: var(--accent); }
 #barre button[hidden] { display: none; }
@@ -124,6 +125,8 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   <button id="b-auto" type="button" title="Défile quand tu parles, sans reconnaissance ni enregistrement">Défilement à la voix</button>
   <button id="b-assembler" type="button" title="A : colle les prises choisies (sinon les dernières) de toutes les lignes du bloc">Assembler le bloc</button>
   <button id="b-bloc-ecoute" type="button" title="Écouter le bloc assemblé" hidden>▶ bloc</button>
+  <button id="b-revue" type="button" title="V : réécoute à la suite les prises signalées (Entrée bonne, X à refaire, → passer, ← précédente, Échap quitter)">Revue</button>
+  <label class="groupe" title="Revue de tout le bloc courant, prises « ok » comprises (Maj+V)"><input id="revue-bloc" type="checkbox"> tout le bloc</label>
   <span class="groupe" title="Blancs entre les lignes à l'assemblage : après une ligne ordinaire, puis après une ligne qui finit par ‖">blancs
     <input id="blanc" type="number" min="0" max="5" step="0.05" value="0.25" aria-label="Blanc entre deux lignes (s)">
     <input id="blanc-long" type="number" min="0" max="10" step="0.05" value="0.6" aria-label="Blanc après une ligne qui finit par ‖ (s)"> s</span>
@@ -138,7 +141,8 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   <kbd>P</kbd> réécouter la ligne · <kbd>R</kbd> refaire la ligne · <kbd>⌫</kbd> refaire la précédente · <kbd>C</kbd> changer de prise<br>
   <kbd>L</kbd> prise libre (sans suivi des mots ; <kbd>Espace</kbd>, <kbd>Entrée</kbd> ou 1,5 s de silence pour finir, <kbd>Échap</kbd> pour annuler) · <kbd>Maj</kbd>+<kbd>⌫</kbd> prise libre de la précédente<br>
   <kbd>E</kbd> réécrire la ligne (<kbd>Entrée</kbd> valide, <kbd>Échap</kbd> annule) · <kbd>A</kbd> assembler le bloc · <kbd>M</kbd> miroir · <kbd>+</kbd><kbd>−</kbd> taille · <kbd>H</kbd> cacher l'aide<br>
-  <kbd>F</kbd> ligne signalée suivante · <kbd>Maj</kbd>+<kbd>F</kbd> précédente<br>
+  <kbd>F</kbd> ligne signalée suivante · <kbd>Maj</kbd>+<kbd>F</kbd> précédente · <kbd>X</kbd> signaler toi-même la prise réécoutée (à refaire ; X de nouveau : retirer)<br>
+  <kbd>V</kbd> revue : les prises signalées à la suite (<kbd>Maj</kbd>+<kbd>V</kbd> : tout le bloc) · pendant la revue : <kbd>Entrée</kbd> bonne · <kbd>X</kbd> à refaire · <kbd>→</kbd> passer · <kbd>←</kbd> précédente · <kbd>Espace</kbd> pause · <kbd>Échap</kbd> quitter<br>
   Marge : ✓ prises · <span style="color:#ff7a66">⚑&#xFE0E;</span> à refaire · <span style="color:#ffb454">⚑&#xFE0E;</span> à écouter (clic : raisons) · ▶ réécouter · ⟲ refaire · ◉ prise libre · ✎ réécrire · ★ choisir la prise<br>
   <span style="color:#e0533d">‖</span> blanc net · <span style="color:#6f8fbf">/</span> souffle possible · gras = appuyer
 </div>
@@ -164,6 +168,25 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   // Réglages de l'enregistrement (secondes)
   var MARGE_DEBUT = 0.4, MARGE_FIN = 0.3, GARDE = 0.15, SILENCE_FINAL = 0.6, PART_FINAL = 0.7, SILENCE_LIBRE = 1.5, ATTENTE_FINAL = 5;
   var TEMPS_VOSK = PARAMS.get("temps") !== "0";   // ?temps=0 : couper sans les horaires de Vosk (énergie seule), pour tester
+  var GRAMMAIRE = PARAMS.get("grammaire") !== "0";   // ?grammaire=0 : Vosk sans grammaire (il écoute tout son vocabulaire), pour comparer
+  // Mots que le petit modèle français ne connaît pas, ou entend autrement : ce qu'il dit à leur place, dans son orthographe
+  // (relevé sur les transcriptions des prises du 30/11). La première forme entre dans la grammaire ; pour le suivi, toutes valent
+  // le mot du texte. « sigle » : seulement écrit en capitales (« IA », pas « ia »).
+  var DITS = {
+    "ia": { sigle: true, dits: ["ia", "y a", "i a", "il y a"] },
+    "ai": { sigle: true, dits: ["ai", "et aïe"] },
+    "metr": { dits: ["maître", "mètre", "mètres"] },
+    "gpt": { dits: ["j'ai pété"] },
+    "chatgpt": { dits: ["tchat j'ai pété"] },
+    "openai": { dits: ["open aille", "open ai"] },
+    "anthropic": { dits: ["anthropique"] },
+    "deepmind": { dits: ["deep mind"] },
+    "kokotajlo": { dits: ["coco taille lo"] },
+    "superintelligence": { dits: ["super-intelligence"] },
+    "3d": { dits: ["trois dé"] },
+    "repeindrait": { dits: ["re peindrait"] }
+  };
+  var ABREV = { cm: "centimetres", km: "kilometres", mm: "millimetres", kg: "kilogrammes" };   // Vosk écrit parfois l'abréviation
 
   var lignes = [], mots = [], pos = 0, courantBloc = 0;
   var serveur = { ok: false, racine: "" };
@@ -195,8 +218,29 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     var m = Math.floor(n / 1000), r = n % 1000;
     return (m === 1 ? "mille" : m1000(m) + " mille") + (r ? " " + m1000(r) : "");
   }
+  // « 30 000 » → 30000, « 1,28 » → 1 virgule 28, « % » → pour cent : avant de passer les chiffres en mots
+  function chiffresEnMots(w) {
+    return w.replace(/(\d)[\s\u00a0\u202f](?=\d{3}(?!\d))/g, "$1").replace(/(\d),(\d)/g, "$1 virgule $2").replace(/%/g, " pour cent ");
+  }
   function decouperMots(w) {
-    return normaliser(w).split(/\s+/).map(function (p) { return /^\d{1,6}$/.test(p) ? nombreFr(+p) : p; }).join(" ").split(/\s+/).filter(Boolean);
+    return normaliser(chiffresEnMots(w)).split(/\s+/).map(function (p) { return /^\d{1,6}$/.test(p) ? nombreFr(+p) : p; }).join(" ").split(/\s+/).filter(Boolean);
+  }
+  // Les formes entendues acceptées pour les mots d'un morceau du texte (DITS), par mot normalisé, en lettres collées
+  function aliasDe(w) {
+    var out = {};
+    (w.match(/[\p{L}\p{N}]+/gu) || []).forEach(function (c) {
+      var k = normaliser(c).replace(/\s+/g, ""), e = DITS[k];
+      if (!e || (e.sigle && c !== c.toUpperCase())) return;
+      out[k] = e.dits.map(function (d) { return normaliser(d).replace(/\s+/g, ""); }).filter(function (d) { return d && d !== k; });
+    });
+    return out;
+  }
+  // « 30 000 » reste un seul mot affiché (l'espace des milliers devient insécable)
+  function fusionnerNombres(p) {
+    for (var i = 0; i + 2 < p.length; i++) {
+      if (/^\d{1,3}(?:\u00a0\d{3})*$/.test(p[i]) && /^ $/.test(p[i + 1]) && /^\d{3}(?!\d)/.test(p[i + 2])) { p.splice(i, 3, p[i] + "\u00a0" + p[i + 2]); i--; }
+    }
+    return p;
   }
 
   // ---- Construction : chaque ligne du texte est un objet durable, ses mots sont reconstruits si on la réécrit ----
@@ -253,12 +297,12 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
       if (/^\*\(.*\)\*$/.test(m)) { p.insertAdjacentHTML("beforeend", '<span class="note">' + echapper(m.slice(2, -2)) + "</span>"); return; }
       if (/^\*[^*].*\*$/.test(m) && !/^\*\*/.test(m)) { p.insertAdjacentHTML("beforeend", '<span class="note">' + echapper(m.slice(1, -1)) + "</span>"); return; }
       var fort = /^\*\*.*\*\*$/.test(m); var brut = fort ? m.slice(2, -2) : m;
-      brut.split(/(\s+)/).forEach(function (w) {
+      fusionnerNombres(brut.split(/(\s+)/)).forEach(function (w) {
         if (!w) return;
         if (/^\s+$/.test(w)) { p.appendChild(document.createTextNode(" ")); return; }
         var span = document.createElement("span"); span.className = "mot" + (fort ? " fort" : ""); span.textContent = w;
-        var pieces = decouperMots(w);
-        if (pieces.length) pieces.forEach(function (piece) { L.mots.push({ n: piece, el: span, L: L }); });
+        var pieces = decouperMots(w), al = aliasDe(w);
+        if (pieces.length) pieces.forEach(function (piece) { L.mots.push({ n: piece, el: span, L: L, alias: al[piece] || null }); });
         else L.mots.push({ n: "", el: span, L: L });   // ponctuation seule : jamais une position
         span.onclick = function () { var q = +span.dataset.i; if (!isNaN(q)) allerA(q, true, true); };
         p.appendChild(span);
@@ -369,20 +413,21 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     var eq = etatQualite(L), niv = signalee(L);
     fl.hidden = !niv; an.hidden = !!niv || !(eq && !eq.q && analyseEnAttente(L, eq.k));
     if (niv) {
-      fl.className = "m-qualite " + niv;
-      fl.title = (niv === "refaire" ? "À refaire" : "À écouter") + " (prise p" + eq.k + ") :\n• " + (eq.q.raisons || []).join("\n• ") +
-                 "\n\nClic : détails, réécoute, refaire ou ignorer. F : ligne signalée suivante.";
+      fl.className = "m-qualite " + niv + (eq.q.manuel ? " manuel" : "");
+      fl.title = (niv === "refaire" ? "À refaire" : "À écouter") + " (prise p" + eq.k + ") :\n• " + raisonsQualite(eq.q).join("\n• ") +
+                 "\n\nClic : détails, réécoute, refaire ou ignorer. F : ligne signalée suivante." + (eq.q.manuel ? " X : retirer ta marque." : "");
     }
     if (L.sous.dataset.vue === "prises") listePrises(L, true);
     else if (L.sous.dataset.vue === "qualite") panneauQualite(L, true);
   }
   function allerA(i, animer, manuel) {
     pos = corriger(Math.max(0, Math.min(mots.length, i)));
-    if (manuel) navigationManuelle();
+    if (manuel) { navigationManuelle(); derniereJouee = null; }
     afficher(animer);
   }
   // Une navigation à la main : la ligne visée et les suivantes seront relues, on repart de zéro pour elles.
   function navigationManuelle() {
+    entendus = [];
     if (modeRefaire) { modeRefaire.el.classList.remove("refait"); modeRefaire = null; }
     var L = ligneCourante(); if (!L) return;
     reinitLecture(L);
@@ -578,30 +623,58 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   }
 
   // ---- Suivi du texte ----
-  // Même mot, même début (5 lettres), ou singulier/pluriel (cent/cents, heure/heures, travail/travaux non)
+  // Même mot, même début (5 lettres, si le plus court fait au moins la moitié du plus long), ou singulier/pluriel
+  // (cent/cents, heure/heures, travail/travaux non). « super » ne vaut pas « superintelligence » : le modèle coupe ce mot
+  // en deux, et c'est la suite (« intelligence ») qui le complète (voir correspond).
   function proche(a, b) {
     if (a === b) return true;
-    if (a.length >= 5 && b.length >= 5 && a.slice(0, 5) === b.slice(0, 5)) return true;
+    if (a.length >= 5 && b.length >= 5 && a.slice(0, 5) === b.slice(0, 5) && 2 * Math.min(a.length, b.length) >= Math.max(a.length, b.length)) return true;
     var c = a.length < b.length ? a : b, l = a.length < b.length ? b : a;
-    return c.length >= 3 && l.length === c.length + 1 && l.slice(0, -1) === c && (l.slice(-1) === "s" || l.slice(-1) === "x");
+    if (c.length >= 3 && l.length === c.length + 1 && l.slice(0, -1) === c && (l.slice(-1) === "s" || l.slice(-1) === "x")) return true;
+    var ra = racine(a), rb = racine(b);
+    return ra.length >= 3 && ra === rb && Math.abs(a.length - b.length) <= 3;
   }
+  // Fins de mots qui se prononcent pareil (ou presque) : suit/suis, mesure/mesurer, demi/demie, meilleur/meilleure, tient/tiens
+  function racine(w) { return w.length >= 4 ? w.replace(/(?:aient|ais|ait|ez|er|es|e|s|t|x)$/, "") : w; }
+  // Le mot du texte m (indice j) vaut-il les derniers mots entendus h (le dernier : h[h.length - 1]) ? Rend le nombre de
+  // mots entendus qu'il couvre (0 : non) : le mot lui-même, un mot coupé en deux ou trois par le modèle (« super intelligence »,
+  // « deep mind »), une forme connue (DITS : « j ai pete » pour GPT, « y a » pour IA), une abréviation (« cm »),
+  // ou une élision collée (« dia » pour « d'IA »).
+  function correspond(m, h, j) {
+    var w = h[h.length - 1]; if (!w || !m.n) return 0;
+    if (proche(m.n, ABREV[w] || w)) return 1;
+    var cat = "";
+    for (var q = 1; q <= 3 && q <= h.length; q++) {
+      cat = h[h.length - q] + cat;
+      if (q > 1 && (cat === m.n || (cat.length >= 6 && proche(m.n, cat)))) return q;
+      if (m.alias && m.alias.indexOf(cat) >= 0) return q;
+    }
+    var av = mots[j - 1];
+    if (av && av.n && av.n.length === 1 && av.L === m.L && w === av.n + m.n) return 1;
+    return 0;
+  }
+  // Un mot entendu qui en couvre deux du texte (« datacenters » pour « data centers ») : indice du second, sinon j.
+  function deuxEnUn(j, w, limite) { return j + 1 < limite && mots[j + 1].n && mots[j].n + mots[j + 1].n === w ? j + 1 : j; }
+  var entendus = [];   // les derniers mots entendus, d'un résultat de Vosk à l'autre (pour les mots coupés en plusieurs)
   function avancerAvec(motsDits) {
     if (libre) return;
     var depart = pos, limite = modeRefaire ? modeRefaire.dernier + 1 : mots.length;
     for (var k = 0; k < motsDits.length; k++) {
       var w = motsDits[k]; if (!w) continue;
+      entendus.push(w); if (entendus.length > 6) entendus.shift();
       var faible = MOTS_VIDES[w] || NOMBRES[w], max = faible ? 3 : 20;
       for (var j = pos; j < Math.min(limite, pos + max); j++) {
-        if (!mots[j].n || !proche(mots[j].n, w)) continue;
+        if (!mots[j].n || !correspond(mots[j], entendus, j)) continue;
         var loin = j - pos > 4;
         if (loin) {
           // Saut lointain : on ne le prend que si le mot entendu suivant tombe juste après.
-          var suivant = motsDits[k + 1], ok = false;
-          if (suivant) for (var q = j + 1; q < Math.min(limite, j + 4); q++) { if (mots[q].n && proche(mots[q].n, suivant)) { ok = true; break; } }
+          var suivant = motsDits[k + 1], ok = false, h2 = entendus.concat([suivant]);
+          if (suivant) for (var q = j + 1; q < Math.min(limite, j + 4); q++) { if (mots[q].n && correspond(mots[q], h2, q)) { ok = true; break; } }
           if (!ok) break;
         }
-        marquerVu(j, loin);
-        pos = corriger(j + 1); break;
+        var j2 = deuxEnUn(j, w, limite);
+        for (var z = j; z <= j2; z++) marquerVu(z, loin);
+        pos = corriger(j2 + 1); break;
       }
     }
     if (pos !== depart) { verifierLignes(depart); afficher(true); }
@@ -626,9 +699,15 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
       if (L.muette || L.lecture.validee || L.dernierReel < 0 || pos <= L.dernierReel) continue;
       var r = partReconnue(L), dernierVu = !!mots[L.dernierReel].vu;
       var ok = dernierVu ? (!L.lecture.sautLoin || r >= 0.5) : r >= 0.5;
-      if (ok) valider(L, "suivi", rec ? rec.n - 0.35 * rec.sr : 0);
+      if (ok) valider(L, "suivi", rec ? (dernierVu ? rec.n - 0.35 * rec.sr : finVue(L)) : 0, !dernierVu);
       else L.lecture.sautee = true;
     }
+  }
+  // Fin estimée d'une ligne dont le dernier mot n'a pas été reconnu : son dernier mot reconnu (moins le retard de la reconnaissance)
+  function finVue(L) {
+    var n = null, borne = rec.borne - 0.05 * rec.sr;
+    L.reels.forEach(function (i) { var m = mots[i]; if (m.vu && m.nReco != null && m.nReco >= borne && (n == null || m.nReco > n)) n = m.nReco; });
+    return (n == null ? rec.n : n) - 0.35 * rec.sr;
   }
   // Règle 2 : résultat final + 0,6 s de silence + 70 % des mots de la ligne reconnus.
   function regleSilence() {
@@ -640,10 +719,10 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     if (!etaitRefaire) allerA(corriger(L.dernier + 1), true, false);
   }
   var dansFinal = false;
-  function valider(L, regle, finEstimee) {
-    L.lecture.validee = true;
+  function valider(L, regle, finEstimee, tardive) {
+    L.lecture.validee = true; derniereJouee = null;
     DEBUG.validations = (DEBUG.validations || []).concat([{ bloc: L.id, ligne: L.num, regle: regle, part: +partReconnue(L).toFixed(2) }]);
-    if (rec && ecoute) planifierCoupe(L, finEstimee, regle);
+    if (rec && ecoute) planifierCoupe(L, finEstimee, regle, tardive);
     majLigne(L); majProgression();
     if (modeRefaire === L) {
       modeRefaire = null; L.el.classList.remove("refait");
@@ -657,7 +736,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   // Chaque résultat partiel répète la phrase entière : on ne traite que les mots nouveaux.
   var dejaVus = 0, nouvelEnonce = true;
   function suivreTexte(t, estFinal) {
-    var l = normaliser(t).split(/\s+/).filter(Boolean);
+    var l = normaliser(t.replace(/\[unk\]/g, " ")).split(/\s+/).filter(Boolean);
     if (l.length < dejaVus) dejaVus = Math.max(0, l.length - 1);
     var nouveaux = l.slice(dejaVus);
     if (rec) nouveaux.forEach(function (w) { rec.journal.push({ w: w, n: rec.n }); });
@@ -666,31 +745,46 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     dejaVus = estFinal ? 0 : l.length;
   }
   // Horaires des mots d'un résultat final (Vosk, setWords) : on les rattache aux mots du texte.
-  function alignerTemps(r, res) {
+  // decalage : échantillons reçus avant que ce module de reconnaissance ne démarre (il compte ses horaires depuis son début).
+  function piecesHorodatees(liste) {
     var ws = [];
+    liste.forEach(function (x) {
+      if (x.w === "[unk]") return;
+      var pieces = normaliser(String(x.w)).split(/\s+/).filter(Boolean), d = (x.e - x.s) / Math.max(1, pieces.length);
+      pieces.forEach(function (p, q) { ws.push({ n: p, s: Math.round(x.s + q * d), e: Math.round(x.s + (q + 1) * d), mot: x }); });
+    });
+    return ws;
+  }
+  function alignerTemps(r, res, decalage) {
+    var nouveaux = [];
     res.forEach(function (x) {
-      var s = Math.round(x.start * r.sr), e = Math.round(x.end * r.sr);
-      r.tempsMots.push({ w: x.word, s: s, e: e });
-      var pieces = normaliser(String(x.word)).split(/\s+/).filter(Boolean);
-      pieces.forEach(function (p, q) { var d = (e - s) / pieces.length; ws.push({ n: p, s: Math.round(s + q * d), e: Math.round(s + (q + 1) * d) }); });
+      var m = { w: String(x.word), s: Math.round(x.start * r.sr) + (decalage || 0), e: Math.round(x.end * r.sr) + (decalage || 0) };
+      r.tempsMots.push(m); nouveaux.push(m);
     });
     if (r.tempsMots.length > 4000) r.tempsMots.splice(0, 1000);
     if (libre && libre.r === r) return;
+    var ws = piecesHorodatees(nouveaux), h = [];
     var j = Math.max(0, r.enonceDebut - 3), fin = Math.min(mots.length, pos + 10);
     if (modeRefaire) { j = Math.max(j, modeRefaire.premier); fin = Math.min(fin, modeRefaire.dernier + 1); }
-    ws.forEach(function (w) {
+    ws.forEach(function (w, i) {
+      h.push(w.n); if (h.length > 3) h.shift();
       if (w.s < r.borne - 0.05 * r.sr) return;
       for (var q = j; q < Math.min(fin, j + 6); q++) {
-        if (mots[q].n && proche(mots[q].n, w.n)) { mots[q].t = { s: w.s, e: w.e }; j = q + 1; return; }
+        var nq = mots[q].n ? correspond(mots[q], h, q) : 0;
+        if (nq) {
+          var q2 = deuxEnUn(q, w.n, fin);
+          for (var z = q; z <= q2; z++) mots[z].t = { s: ws[i - nq + 1].s, e: w.e };
+          j = q2 + 1; return;
+        }
       }
     });
   }
 
   // ---- Découpe des morceaux ----
-  function planifierCoupe(L, finEstimee, regle) {
+  function planifierCoupe(L, finEstimee, regle, tardive) {
     var r = rec;
     r.file.push({ L: L, V: r.n, fin: finEstimee, borneNav: r.borne, limite: Infinity, pret: regle === "silence" || dansFinal,
-                  echeance: r.n + ATTENTE_FINAL * r.sr, regle: regle, texte: L.texte });
+                  echeance: r.n + (tardive ? 8 : ATTENTE_FINAL) * r.sr, regle: regle, texte: L.texte, tardive: !!tardive, suiteN: tardive ? r.n : null });
     var c = r.file[r.file.length - 1]; c.nReco = recoLigne(r, c);
     L.attente++; majLigne(L);
   }
@@ -772,6 +866,46 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     }
     return null;
   }
+  // Le plus long blanc (trames sous le seuil) entre les trames i0 et i1 : {s, len}, ou null.
+  function blancDans(env, thr, i0, i1) {
+    i0 = Math.max(0, Math.round(i0)); i1 = Math.min(env.length, Math.round(i1));
+    var best = null, run = 0;
+    for (var k = i0; k <= i1; k++) {
+      if (k < i1 && env[k] < thr) { run++; continue; }
+      if (run && (!best || run > best.len)) best = { s: k - run, len: run };
+      run = 0;
+    }
+    return best;
+  }
+  // La suite a déjà été lue (ligne validée en retard, ou au silence après la ligne suivante) : d'après les horaires de Vosk,
+  // A = fin du dernier mot horodaté de la ligne, B = début du premier mot entendu après A qui reprend le début des lignes
+  // suivantes. La coupe va dans le plus grand blanc entre A et B : les mots entendus entre les deux et rattachés à rien
+  // (« lire » pour « l'IA ») restent chacun de leur côté de ce blanc. Rend {g0, g1} (échantillons) ou null.
+  function frontiere(r, c, borne) {
+    var L = c.L, sr = r.sr, A = null;
+    for (var q = L.reels.length - 1; q >= 0 && A == null; q--) { var tq = mots[L.reels[q]].t; if (tq && tq.s >= borne - 0.05 * sr && tq.e <= c.V + 3 * sr) A = tq.e; }
+    if (A == null) return null;
+    var suite = [];
+    for (var i = L.dernier + 1; i < mots.length && suite.length < 8; i++) if (mots[i].n) suite.push(i);
+    if (!suite.length) return null;
+    var apres = r.tempsMots.filter(function (w) { return w.s >= A - 0.03 * sr; });
+    var ws = piecesHorodatees(apres), B = null;
+    for (var p = 0; p < ws.length && B == null; p++) {
+      var h = ws.slice(Math.max(0, p - 2), p + 1).map(function (x) { return x.n; });
+      for (var s = 0; s < 3 && s < suite.length; s++) {
+        var m = mots[suite[s]], nq = correspond(m, h, suite[s]); if (!nq) continue;
+        var fort = !(MOTS_VIDES[m.n] || NOMBRES[m.n]) && m.n.length >= 4, conf = false;
+        if (p + 1 < ws.length) for (var s2 = s + 1; s2 < Math.min(suite.length, s + 4); s2++) if (correspond(mots[suite[s2]], h.concat([ws[p + 1].n]), suite[s2])) { conf = true; break; }
+        if (conf || (fort && (p + 1 >= ws.length || suite.length === 1))) { B = ws[p - nq + 1].s; break; }
+      }
+    }
+    if (B == null || B <= A) return null;
+    var iv = apres.filter(function (w) { return w.s < B && w.e > A; }).map(function (w) { return [Math.max(w.s, A), Math.min(w.e, B)]; })
+                  .sort(function (x, y) { return x[0] - y[0]; });
+    var cur = A, g = { g0: A, g1: A, len: -1 };
+    iv.concat([[B, B]]).forEach(function (x) { if (x[0] - cur > g.len) g = { g0: cur, g1: x[0], len: x[0] - cur }; cur = Math.max(cur, x[1]); });
+    return { g0: g.g0, g1: g.g1, A: A, B: B };
+  }
   function plusCalme(env, a, b) {
     a = Math.max(0, Math.round(a)); b = Math.min(env.length, Math.round(b)); var best = a, v = 1e9;
     for (var k = a; k < b; k++) if (env[k] < v) { v = env[k]; best = k; }
@@ -782,11 +916,14 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     var borne = Math.max(c.borneNav, r.finPrec, r.debutDispo());
     var haut = Math.min(r.n, c.limite);
     var t = tempsLigne(r, c), nReco = (c.nReco != null && c.nReco >= borne) ? c.nReco : null;
+    var fr = TEMPS_VOSK ? frontiere(r, c, borne) : null;
     var ancreDebut = (t && t.s != null) ? t.s : (nReco != null ? nReco - MARGE_DEBUT * sr : c.V - 3 * sr);
-    var ancreFin = (t && t.e != null) ? t.e : c.fin;
+    var ancreFin = fr ? fr.g0 : (t && t.e != null) ? t.e : c.fin;
     var a = Math.max(borne, Math.min(ancreDebut, ancreFin) - 3 * sr);
     var b = Math.min(haut, Math.max(ancreFin, c.V) + 1.0 * sr);
-    var info = { bloc: L.id, ligne: L.num, regle: c.regle, V: c.V / sr, a: a / sr, b: b / sr, tS: t && t.s != null ? t.s / sr : null, tE: t && t.e != null ? t.e / sr : null, nReco: nReco != null ? nReco / sr : null };
+    if (fr) b = Math.min(haut, Math.max(b, fr.g1 + 0.3 * sr));
+    var info = { bloc: L.id, ligne: L.num, regle: c.regle, tardive: !!c.tardive, V: c.V / sr, a: a / sr, b: b / sr, tS: t && t.s != null ? t.s / sr : null, tE: t && t.e != null ? t.e / sr : null, nReco: nReco != null ? nReco / sr : null,
+                 frontiere: fr ? [+(fr.A / sr).toFixed(3), +(fr.g0 / sr).toFixed(3), +(fr.g1 / sr).toFixed(3), +(fr.B / sr).toFixed(3)] : null };
     if (b - a < 0.25 * sr) { L.attente = Math.max(0, L.attente - 1); majLigne(L); info.abandon = "fenêtre vide"; DEBUG.coupes.push(info); return; }
     var x = r.extraire(a, b), env = enveloppe(x, sr), thr = seuilContexte(r, b), n = env.length;
     var fd = (ancreDebut - a) / F, ff = (ancreFin - a) / F;
@@ -794,13 +931,30 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     var on = L.apresSouffle ? debutParole(env, thr, fd, 70, 300, ff)
            : (t && t.s != null) ? debutParole(env, thr, fd, 15, 60, ff) : debutParole(env, thr, fd, 25, 200, ff);
     var d = Math.max(0, on - G);
+    // jamais après le début du premier mot selon Vosk (un premier mot dit doucement passe sous le seuil d'énergie)
+    if (t && t.s != null) d = Math.min(d, Math.max(0, Math.round((t.s - a) / F) - G));
     // Fin
     var fin, methode;
-    if (t && t.e != null) {
+    if (fr) {
+      // entre la fin de la ligne et le début de la suivante : le plus long blanc (±50 ms autour des horaires de Vosk),
+      // sinon le point le plus calme ; jamais dans le premier mot de la ligne suivante
+      methode = "frontiere";
+      var g0 = Math.round((fr.g0 - a) / F), g1 = Math.round((fr.g1 - a) / F), bl = blancDans(env, thr, g0 - 5, g1 + 5);
+      fin = bl && bl.len >= 3 ? bl.s + Math.min(G, Math.max(1, bl.len - 2)) : plusCalme(env, g0, Math.max(g0 + 1, g1)) + 1;
+      fin = Math.max(Math.min(fin, Math.max(g0 + 1, g1)), d + 1);
+    } else if (t && t.e != null) {
       methode = "vosk";
       var g = finParole(env, thr, ff, 10, 80);
       if (g) fin = Math.min(g.s + Math.min(G, g.suivi ? Math.max(1, g.len - 2) : G), n);
       else fin = plusCalme(env, ff, ff + 50);
+    } else if (c.tardive && c.suiteN != null && (function () {
+      // validée par un mot de la ligne suivante, sans horaires : le plus long blanc entre le dernier mot reconnu de la ligne
+      // et le premier mot reconnu de la suivante (moins le retard de la reconnaissance)
+      var bl2 = blancDans(env, thr, Math.max(d + 20, ff - 30), Math.min(n, (c.suiteN - 0.35 * sr - a) / F));
+      if (!bl2 || bl2.len < 8) return false;
+      fin = bl2.s + Math.min(G, Math.max(1, bl2.len - 2)); return true;
+    })()) {
+      methode = "energie-tardive";
     } else {
       methode = "energie";
       var best = null, bs = -1e9, k = Math.max(d + 20, Math.floor(ff - 60)), run = 0;
@@ -904,7 +1058,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     if (!k) { dire("Pas encore de prise pour " + L.id + ", ligne " + L.num + "."); return; }
     if (lecteurLigne === L && !lecteur.paused && lecteur.dataset.k == k) { lecteur.pause(); return; }
     if (rec) { rec.lecture = true; rec.file.forEach(function (c) { c.limite = Math.max(c.V + MARGE_FIN * rec.sr, Math.min(c.limite, rec.n)); }); }
-    lecteurLigne = L; lecteur.dataset.k = k;
+    lecteurLigne = L; lecteur.dataset.k = k; derniereJouee = L;
     lecteur.src = "/prise?bloc=" + encodeURIComponent(L.id) + "&ligne=" + L.num + "&k=" + k;
     lecteur.play().catch(function (e) { finLecture(); dire("Lecture impossible : " + e.message, true); });
     dire("▶ " + L.id + ", ligne " + L.num + ", prise p" + k + (L.choisie === k ? " (choisie)" : ""));
@@ -928,7 +1082,8 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
       var vieux = p.texte && p.texte !== L.texte;
       // ⚑ de chaque prise (survol : les raisons) ; une prise ignorée peut être rétablie d'ici
       var q = qualitePrise(L.id, L.num, p.k), qm = "";
-      if (q && (q.niveau === "refaire" || q.niveau === "ecouter")) {
+      if (q && q.manuel) qm = '<span class="pq refaire manuel" title="' + echapper("À refaire : " + raisonsQualite(q).join(" ; ")) + '">⚑\uFE0E toi</span>';
+      else if (q && (q.niveau === "refaire" || q.niveau === "ecouter")) {
         var rz = (q.niveau === "refaire" ? "À refaire" : "À écouter") + " : " + (q.raisons || []).join(" ; ");
         qm = q.ignoree ? '<button type="button" class="pq" title="Signalement ignoré. ' + echapper(rz) + '. Clic : le rétablir.">⚑\uFE0E ignoré</button>'
                        : '<span class="pq ' + q.niveau + '" title="' + echapper(rz) + '">⚑\uFE0E</span>';
@@ -954,8 +1109,12 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   function signalee(L) {
     if (L.muette) return null;
     var e = etatQualite(L), q = e && e.q;
+    if (q && q.manuel) return "refaire";   // signalée à la main (X) : prime sur « ok » comme sur « ignorée »
     return q && !q.ignoree && (q.niveau === "refaire" || q.niveau === "ecouter") ? q.niveau : null;
   }
+  // Les raisons d'une prise : la marque à la main d'abord, puis celles du contrôle automatique (s'il n'est pas ignoré)
+  function autoActif(q) { return !!q && !q.ignoree && (q.niveau === "refaire" || q.niveau === "ecouter"); }
+  function raisonsQualite(q) { return (q && q.manuel ? ["signalée par toi à l'écoute"] : []).concat(autoActif(q) ? q.raisons || [] : []); }
   function analyseEnAttente(L, k) { return !!analyse.active && (L.analyseK === k || !!attenteServeur[L.id + "/" + L.num + "/" + k]); }
   function compteSignalees(ib) {
     var c = { refaire: 0, ecouter: 0 };
@@ -975,17 +1134,20 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
       } else if (L.sous.dataset.vue === "qualite") fermerSous(L);
       return;
     }
-    var q = e.q; cle = niv + "/" + e.k + "/" + (q.raisons || []).join("|");
+    var q = e.q; cle = niv + "/" + e.k + "/" + raisonsQualite(q).join("|") + "/" + !!q.manuel;
     if (L.sous.dataset.vue === "qualite" && L.sous.__q === cle) return;   // rien de neuf : on ne reconstruit pas sous la souris
     L.sous.dataset.vue = "qualite"; L.sous.__q = cle;
     L.sous.innerHTML = '<div class="qualite ' + niv + '"><div class="titre">⚑\uFE0E ' + (niv === "refaire" ? "À refaire" : "À écouter") + " · prise p" + e.k + "</div>" +
-      "<ul>" + (q.raisons || []).map(function (r) { return "<li>" + echapper(r) + "</li>"; }).join("") + "</ul>" +
+      "<ul>" + raisonsQualite(q).map(function (r) { return "<li>" + echapper(r) + "</li>"; }).join("") + "</ul>" +
       '<div class="actions"><button type="button" class="qj" title="Réécouter cette prise (P)">▶ écouter</button>' +
       '<button type="button" class="qr" title="Refaire la ligne en suivant la voix (R)">⟲ refaire</button>' +
-      '<button type="button" class="qi" title="La prise est bonne : retirer le drapeau (il ne reviendra pas quand on recalcule)">ignorer</button></div></div>';
+      (autoActif(q) ? '<button type="button" class="qi" title="La prise est bonne : retirer le drapeau du contrôle (il ne reviendra pas quand on recalcule)">ignorer</button>' : "") +
+      '<button type="button" class="qx" title="' + (q.manuel ? "Retirer ta marque : la prise n'est plus « à refaire » à cause de toi (X)" : "Signaler toi-même cette prise : « à refaire », quoi qu'en dise le contrôle (X)") + '">' +
+      (q.manuel ? "retirer ma marque (X)" : "signaler à refaire (X)") + "</button></div></div>";
     L.sous.querySelector(".qj").onclick = function () { jouer(L, e.k); };
     L.sous.querySelector(".qr").onclick = function () { refaire(L); };
-    L.sous.querySelector(".qi").onclick = function () { ignorerPrise(L, e.k, true); };
+    var bi = L.sous.querySelector(".qi"); if (bi) bi.onclick = function () { ignorerPrise(L, e.k, true); };
+    L.sous.querySelector(".qx").onclick = function () { signalerPrise(L); };
   }
   function ignorerPrise(L, k, oui) {
     return requete("POST", "/qualite?bloc=" + encodeURIComponent(L.id) + "&ligne=" + L.num + "&prise=" + k + "&ignorer=" + (oui ? 1 : 0)).then(function (j) {
@@ -993,6 +1155,125 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
       majLigne(L); majProgression();
       dire("⚑\uFE0E " + L.id + ", ligne " + L.num + ", prise p" + k + (j.ignoree ? " : signalement ignoré. Il ne reviendra pas quand on recalcule." : " : signalement rétabli."));
     }).catch(function (e) { dire("« Ignorer » n'a pas pu être enregistré (" + e.message + ").", true); });
+  }
+  // X : signaler à la main la prise qui sert (« à refaire », même si le contrôle la trouve bonne ou qu'elle est ignorée).
+  // Une seconde fois : retirer la marque. La marque est sur la prise : une nouvelle prise de la ligne repart sans marque.
+  var derniereJouee = null;   // la ligne réécoutée en dernier : X la vise, tant que la position n'a pas bougé à la main
+  function cibleSignal() { return derniereJouee || ligneP(); }
+  // Écrit des marques de la prise k (champs : {manuel: 0|1, ignorer: 0|1}) et les reporte dans la page.
+  function marquer(L, k, champs) {
+    var q = Object.keys(champs).map(function (c) { return c + "=" + (champs[c] ? 1 : 0); }).join("&");
+    return requete("POST", "/qualite?bloc=" + encodeURIComponent(L.id) + "&ligne=" + L.num + "&prise=" + k + "&" + q).then(function (j) {
+      var q2 = qualitePrise(L.id, L.num, k);
+      if (!q2) {   // prise pas encore contrôlée (analyse en file) : la marque s'affiche déjà
+        var b = qualite[L.id] = qualite[L.id] || {}; b.lignes = b.lignes || {};
+        var l = b.lignes[String(L.num)] = b.lignes[String(L.num)] || {}; l.prises = l.prises || {};
+        q2 = l.prises[String(k)] = { niveau: null, raisons: [], attente: true };
+      }
+      if ("manuel" in j) q2.manuel = !!j.manuel;
+      if ("ignoree" in j) q2.ignoree = !!j.ignoree;
+      qualiteVue = true; majLigne(L); majProgression();
+      return j;
+    });
+  }
+  function signalerPrise(L) {
+    if (!L || L.muette) return Promise.resolve();
+    var k = priseAJouer(L);
+    if (!k) { dire("Pas encore de prise pour " + L.id + ", ligne " + L.num + " : rien à signaler."); return Promise.resolve(); }
+    var q = qualitePrise(L.id, L.num, k), oui = !(q && q.manuel);
+    return marquer(L, k, { manuel: oui }).then(function (j) {
+      dire("⚑\uFE0E " + L.id + ", ligne " + L.num + ", prise p" + k + (j.manuel ? " : signalée à refaire, par toi. X de nouveau pour retirer la marque ; F pour la retrouver." : " : ta marque est retirée."));
+    }).catch(function (e) {
+      dire(/pas de contrôle/.test(e.message) ? "Je ne peux pas signaler la prise p" + k + " de " + L.id + ", ligne " + L.num + " : elle n'a pas de contrôle de qualité (pas de Python avec numpy pour le serveur, ou prise pas analysée)."
+                                              : "Le signalement n'a pas pu être enregistré (" + e.message + ").", true);
+    });
+  }
+  // ---- V : revue rapide. La page réécoute à la suite les prises signalées (à refaire, à écouter ; sans les ignorées ni celles
+  // déjà marquées X), avec 0,5 s de blanc entre deux ; Maj+V (ou « tout le bloc ») : toutes les prises du bloc courant.
+  // Pendant une prise ou le blanc qui la suit : Entrée bonne (ignorée), X à refaire (marque à la main), → passer, ← précédente,
+  // Espace pause, Échap quitter. Une décision lance la prise suivante après le blanc ; sans décision, elle vient d'elle-même.
+  var revue = null, BLANC_REVUE = 0.5;
+  function listeRevue(bloc) {
+    var out = [];
+    if (bloc) { lignes.forEach(function (L) { if (L.ib === courantBloc && !L.muette && priseAJouer(L)) out.push(L); }); return out; }
+    var L0 = ligneCourante(), k0 = Math.max(0, lignes.indexOf(L0)), n = lignes.length;
+    for (var s = 0; s < n; s++) { var L = lignes[(k0 + s) % n], e = etatQualite(L); if (signalee(L) && !(e && e.q && e.q.manuel)) out.push(L); }
+    return out;
+  }
+  function demarrerRevue(bloc) {
+    if (revue) { finirRevue(true); return; }
+    if (libre) annulerLibre("Prise libre annulée.");
+    var go = function () {
+      var liste = listeRevue(bloc);
+      if (!liste.length) {
+        dire(bloc ? "Aucune prise dans ce bloc." : qualiteVue ? "Rien à revoir : aucune prise signalée (les ignorées et celles marquées X ne repassent pas). Maj+V : tout le bloc."
+                                                    : "Pas de contrôle de qualité, donc rien de signalé. Maj+V écoute tout le bloc.");
+        return;
+      }
+      revue = { liste: liste, i: -1, bloc: !!bloc, decision: {}, jeton: 0, minuterie: null, pause: false, journal: [] };
+      DEBUG.revue = revue; $("b-revue").classList.add("actif");
+      jouerRevue(0);
+    };
+    if (ecoute) arreterReco().then(go); else { if (auto) arreterAuto(); go(); }
+  }
+  function jouerRevue(i) {
+    var R = revue; if (!R) return;
+    clearTimeout(R.minuterie); R.pause = false;
+    if (i >= R.liste.length) { finirRevue(false); return; }
+    i = Math.max(0, i);
+    var L = R.liste[i], k = priseAJouer(L), jeton = ++R.jeton;
+    R.i = i; R.k = k; R.fini = false; R.joue = jeton;
+    allerA(L.premierReel, true, false);
+    var e = etatQualite(L), niv = signalee(L), rz = e && e.q ? raisonsQualite(e.q) : [];
+    dire("Revue " + (i + 1) + "/" + R.liste.length + " · " + L.id + ", ligne " + L.num + ", prise p" + k + " · " +
+         (niv === "refaire" ? "à refaire" : niv === "ecouter" ? "à écouter" : "sans signalement") + (rz.length ? " : " + rz.join(" ; ") : "") +
+         ". — Entrée bonne · X à refaire · → passer · ← précédente · Échap quitter");
+    lecteurLigne = L; lecteur.dataset.k = k; derniereJouee = L;
+    lecteur.src = "/prise?bloc=" + encodeURIComponent(L.id) + "&ligne=" + L.num + "&k=" + k;
+    R.journal.push({ quoi: "joue", ligne: L.id + "/" + L.num, k: k, t: performance.now() });
+    lecteur.play().catch(function () { apresPrise(jeton); });
+  }
+  // fin d'une prise sans décision : blanc, puis la suivante
+  function apresPrise(jeton) {
+    var R = revue; if (!R || R.jeton !== jeton || R.fini) return;
+    R.fini = true; R.journal.push({ quoi: "fin", i: R.i, t: performance.now() });
+    if (!R.pause) R.minuterie = setTimeout(function () { if (revue === R && R.jeton === jeton) jouerRevue(R.i + 1); }, BLANC_REVUE * 1000);
+  }
+  lecteur.addEventListener("ended", function () { if (revue) apresPrise(revue.joue); });
+  function deciderRevue(quoi) {
+    var R = revue; if (!R || R.i < 0) return;
+    var L = R.liste[R.i], k = R.k, q = qualitePrise(L.id, L.num, k), champs = null;
+    if (quoi !== "passer" || !R.decision[R.i]) R.decision[R.i] = quoi;   // passer ne défait pas une décision déjà prise
+    R.journal.push({ quoi: quoi, i: R.i, t: performance.now() });
+    if (quoi === "bonne") {
+      champs = {};
+      if (q && q.manuel) champs.manuel = 0;
+      if (autoActif(q)) champs.ignorer = 1;
+      if (!Object.keys(champs).length) champs = null;
+    } else if (quoi === "refaire" && !(q && q.manuel)) champs = { manuel: 1 };
+    if (champs) marquer(L, k, champs).catch(function (err) { dire("La décision sur " + L.id + ", ligne " + L.num + " n'a pas pu être enregistrée (" + err.message + ").", true); });
+    var jeton = ++R.jeton; R.fini = true; R.pause = false; clearTimeout(R.minuterie);
+    try { lecteur.pause(); } catch (e) {}
+    R.minuterie = setTimeout(function () { if (revue === R && R.jeton === jeton) jouerRevue(R.i + 1); }, BLANC_REVUE * 1000);
+  }
+  function pauseRevue() {
+    var R = revue; if (!R) return;
+    if (!R.pause) { R.pause = true; clearTimeout(R.minuterie); try { lecteur.pause(); } catch (e) {} dire("Revue en pause (" + (R.i + 1) + "/" + R.liste.length + ") : Espace pour reprendre."); }
+    else if (R.fini) jouerRevue(R.i + 1);
+    else { R.pause = false; lecteur.play().catch(function () {}); }
+  }
+  function finirRevue(quitte) {
+    var R = revue; if (!R) return;
+    revue = null; clearTimeout(R.minuterie); R.jeton++;
+    try { lecteur.pause(); } catch (e) {}
+    $("b-revue").classList.remove("actif");
+    var c = { bonne: 0, refaire: 0, passer: 0 }, vues = Math.min(R.liste.length, R.i + 1);
+    for (var i = 0; i < vues; i++) c[R.decision[i] === "bonne" ? "bonne" : R.decision[i] === "refaire" ? "refaire" : "passer"]++;
+    R.bilan = { bonnes: c.bonne, refaire: c.refaire, passees: c.passer, restantes: R.liste.length - vues };
+    DEBUG.bilanRevue = R.bilan;
+    dire("Revue " + (quitte ? "arrêtée" : "finie") + " : " + c.bonne + " bonne" + (c.bonne > 1 ? "s" : "") + ", " + c.refaire + " à refaire, " + c.passer + " passée" + (c.passer > 1 ? "s" : "") +
+         (R.bilan.restantes ? ", " + R.bilan.restantes + " pas encore écoutée" + (R.bilan.restantes > 1 ? "s" : "") : "") + "." +
+         (compteSignalees(null).refaire ? " F : la prochaine ligne signalée." : ""));
   }
   function appliquerQualite(j) {
     qualite = (j.qualite && j.qualite.blocs) || {};
@@ -1042,7 +1323,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
       if (!niv) continue;
       allerA(L.premierReel, true, true);
       var e = etatQualite(L), tour = k < 0 || k >= n;
-      dire("⚑\uFE0E " + L.id + ", ligne " + L.num + " (" + (niv === "refaire" ? "à refaire" : "à écouter") + ", prise p" + e.k + ") : " + (e.q.raisons || []).join(" ; ") +
+      dire("⚑\uFE0E " + L.id + ", ligne " + L.num + " (" + (niv === "refaire" ? "à refaire" : "à écouter") + ", prise p" + e.k + ") : " + raisonsQualite(e.q).join(" ; ") +
            (tour ? " (je suis reparti " + (sens > 0 ? "du début" : "de la fin") + " du texte)" : ""));
       return;
     }
@@ -1172,6 +1453,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     var dedans = ligneCourante() === L;
     var gardeMot = !dedans && mots[pos] ? mots[pos] : null;
     L.texte = t; L.modif = modif; remplirLigne(L); indexer(); majLigne(L);
+    if (session && session.reco && GRAMMAIRE) attacherReco(session);   // la grammaire suit le nouveau texte
     if (dedans) pos = corriger(L.premierReel >= 0 ? L.premierReel : L.premier);
     else if (gardeMot) pos = gardeMot.i;
     afficher(false);
@@ -1198,6 +1480,67 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     lecteurLigne = "bloc"; lecteur.src = "/assemblage?bloc=" + encodeURIComponent(b.id) + "&t=" + Date.now(); lecteur.play().catch(function () { finLecture(); });
   };
 
+  // ---- Grammaire de Vosk : la reconnaissance n'écoute plus que les mots du texte, et « [unk] » pour tout le reste ----
+  // Le petit modèle accepte à la création une liste de phrases à la place de son modèle de langue (il en tire les paires de
+  // mots probables). On lui donne chaque ligne, et chaque bloc d'un seul tenant pour enchaîner les lignes, dans l'orthographe
+  // de son lexique (GET /lexique) : un mot absent de son lexique serait ignoré. Les mots qu'il ne connaît pas (METR, GPT,
+  // Anthropic…) passent par DITS. Sans lexique (ancien serveur), les élisions et les traits d'union sont séparés.
+  var lexique = null, chargementLexique = null, horsLexique = {};
+  function chargerLexique() {
+    if (lexique || !GRAMMAIRE) return Promise.resolve(lexique);
+    if (!chargementLexique) {
+      chargementLexique = requete("GET", "/lexique").then(function (j) { lexique = new Set(j.mots || []); return lexique; })
+        .catch(function () { chargementLexique = null; return null; });
+    }
+    return chargementLexique;
+  }
+  // Un mot du texte (casse d'origine) en mots du modèle, ajoutés à « sortie » ; les formes de rechange (DITS) vont dans « alts ».
+  function ajouterJeton(w, sortie, alts) {
+    w = w.replace(/^['-]+|['-]+$/g, ""); if (!w) return;
+    var e = DITS[normaliser(w).replace(/\s+/g, "")];
+    if (e && (!e.sigle || w === w.toUpperCase())) {
+      var formes = e.dits.map(function (d) { return d.split(/\s+/); });
+      formes.slice(1).forEach(function (f) { alts.push({ i: sortie.length, n: formes[0].length, jetons: f }); });
+      formes[0].forEach(function (x) { sortie.push(x); });
+      return;
+    }
+    if (/\d/.test(w)) {
+      w.replace(/\d+/g, function (n) { return " " + (n.length <= 6 ? nombreFr(+n).replace(/\bzero\b/g, "zéro") : n) + " "; })
+        .split(/[\s-]+/).forEach(function (p) { ajouterJeton(p, sortie, alts); });
+      return;
+    }
+    var bas = w.toLowerCase();
+    if (lexique ? lexique.has(bas) : !/['-]/.test(bas)) { sortie.push(bas); return; }
+    if (bas.indexOf("-") > 0) { w.split("-").forEach(function (p) { ajouterJeton(p, sortie, alts); }); return; }
+    var ap = bas.indexOf("'");
+    if (ap > 0) { var el = bas.slice(0, ap + 1); if (lexique && lexique.has(el)) sortie.push(el); ajouterJeton(w.slice(ap + 1), sortie, alts); return; }
+    horsLexique[bas] = (horsLexique[bas] || 0) + 1;   // inconnu du modèle, sans équivalent : il ne l'entendra pas
+  }
+  // Une ligne du texte en phrases pour la grammaire (variantes : une phrase de plus par forme de rechange, pour les mesures).
+  function jetonsVosk(t, variantes) {
+    t = chiffresEnMots(t.replace(RE_NOTES, " ").replace(/\*\*/g, " ").replace(/‖/g, " ").replace(/\s\/\s/g, " ").replace(/’/g, "'"));
+    var base = [], alts = [];
+    (t.match(/[\p{L}\p{N}'-]+/gu) || []).forEach(function (w) { ajouterJeton(w, base, alts); });
+    var vars = [base];
+    if (variantes) alts.forEach(function (a) { vars.push(base.slice(0, a.i).concat(a.jetons, base.slice(a.i + a.n))); });
+    return vars;
+  }
+  function grammaireVosk(opt) {
+    opt = opt || {}; horsLexique = {};
+    var phrases = [], vu = {}, parBloc = {};
+    var ajouter = function (v) { var p = v.join(" "); if (p && !vu[p]) { vu[p] = 1; phrases.push(p); } };
+    lignes.forEach(function (L) {
+      if (L.muette) return;
+      var vars = jetonsVosk(L.texte, opt.variantes);
+      vars.forEach(ajouter);
+      if (L.modif) jetonsVosk(L.origine, opt.variantes).forEach(ajouter);   // ligne réécrite : l'ancienne tournure peut encore venir
+      (parBloc[L.ib] = parBloc[L.ib] || []).push(vars[0].join(" "));
+    });
+    if (!opt.sansBlocs) Object.keys(parBloc).forEach(function (ib) { if (parBloc[ib].length > 1) ajouter([parBloc[ib].join(" ")]); });
+    ajouter(["[unk]"]);
+    return JSON.stringify(phrases);
+  }
+
   // ---- Reconnaissance ----
   var Reco = window.SpeechRecognition || window.webkitSpeechRecognition, reco = null, ecoute = false, erreursReseau = 0;
   var MODELE_URL = new URL("modele/vosk-model-small-fr-0.22.tar.gz", location.href).href, modeleVosk = null, chargementVosk = null, recoVosk = null, noeudVosk = null, session = null;
@@ -1212,34 +1555,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   // Branche le son du micro : enregistreur + (si Vosk) reconnaissance, sur les mêmes échantillons.
   function brancher(m, avecVosk) {
     var sess = { micro: m, rec: creerEnregistreur(m.ctx.sampleRate), reco: null, noeud: null };
-    if (avecVosk) {
-      sess.reco = sess.rec.reco = new modeleVosk.KaldiRecognizer(m.ctx.sampleRate);
-      try { sess.reco.setWords(true); } catch (e) {}
-      var finalTxt = "";
-      sess.reco.on("partialresult", function (msgV) {
-        if (session !== sess) return;
-        var prov = (msgV.result && msgV.result.partial) || ""; if (!prov) return;
-        entendu.innerHTML = echapper(finalTxt) + ' <span class="provisoire">' + echapper(prov) + "</span>";
-        if (nouvelEnonce) { sess.rec.enonceDebut = pos; nouvelEnonce = false; }
-        suivreTexte(prov, false);
-      });
-      sess.reco.on("result", function (msgV) {
-        var r = sess.rec, res = msgV.result || {}, t = res.text || "";
-        if (res.result && res.result.length) alignerTemps(r, res.result);
-        r.dernierFinalN = r.n;
-        r.file.forEach(function (c) { if (c.V <= r.n) c.pret = true; });
-        if (session === sess) {
-          if (t) {
-            finalTxt = t; entendu.innerHTML = echapper(t);
-            dansFinal = true; try { suivreTexte(t, true); } finally { dansFinal = false; }
-            r.finalA = r.n;
-          } else dejaVus = 0;
-          nouvelEnonce = true;
-        }
-        if (r.attenteFinal) { var f = r.attenteFinal; r.attenteFinal = null; f(); }
-        traiterFile(r, false); traiterEnvois(r, false);
-      });
-    }
+    if (avecVosk) attacherReco(sess);
     sess.noeud = m.ctx.createScriptProcessor(4096, 1, 1);
     sess.noeud.onaudioprocess = function (e) {
       var copie = new Float32Array(e.inputBuffer.getChannelData(0));
@@ -1250,14 +1566,59 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     m.src.connect(sess.noeud); sess.noeud.connect(muet); muet.connect(m.ctx.destination);
     return sess;
   }
+  // Le module de reconnaissance de la session, avec la grammaire du texte actuel. De nouveau quand le texte change (ligne
+  // réécrite pendant l'écoute) : le nouveau prend la suite au prochain échantillon (ses horaires sont décalés d'autant),
+  // l'ancien rend son dernier résultat (pour les horaires seulement), puis il est retiré.
+  function attacherReco(sess) {
+    var r = sess.rec, g = GRAMMAIRE ? grammaireVosk() : null;
+    var reco = g ? new modeleVosk.KaldiRecognizer(r.sr, g) : new modeleVosk.KaldiRecognizer(r.sr);
+    reco.decalage = r.n; reco.grammaire = g; reco.finN = null;
+    try { reco.setWords(true); } catch (e) {}
+    var finalTxt = "";
+    reco.on("partialresult", function (msgV) {
+      if (session !== sess || sess.reco !== reco) return;
+      var prov = (msgV.result && msgV.result.partial) || ""; if (!prov) return;
+      entendu.innerHTML = echapper(finalTxt) + ' <span class="provisoire">' + echapper(prov) + "</span>";
+      if (nouvelEnonce) { r.enonceDebut = pos; nouvelEnonce = false; }
+      suivreTexte(prov, false);
+    });
+    reco.on("result", function (msgV) {
+      var res = msgV.result || {}, t = res.text || "", actif = sess.reco === reco;
+      if (res.result && res.result.length) alignerTemps(r, res.result, reco.decalage);
+      r.dernierFinalN = actif ? r.n : Math.max(r.dernierFinalN, reco.finN);
+      r.file.forEach(function (c) { if (c.V <= r.dernierFinalN) c.pret = true; });
+      if (session === sess && actif) {
+        if (t) {
+          finalTxt = t; entendu.innerHTML = echapper(t);
+          dansFinal = true; try { suivreTexte(t, true); } finally { dansFinal = false; }
+          r.finalA = r.n;
+        } else dejaVus = 0;
+        nouvelEnonce = true;
+      }
+      if (r.attenteFinal && actif) { var f = r.attenteFinal; r.attenteFinal = null; f(); }
+      traiterFile(r, false); traiterEnvois(r, false);
+    });
+    var ancien = sess.reco;
+    sess.reco = r.reco = reco;
+    if (session === sess) recoVosk = reco;
+    if (ancien) {
+      ancien.finN = r.n; dejaVus = 0; nouvelEnonce = true;
+      try { ancien.retrieveFinalResult(); } catch (e) {}
+      setTimeout(function () { try { ancien.remove(); } catch (e) {} }, 3000);
+    }
+    DEBUG.recos = (DEBUG.recos || 0) + 1;
+    return reco;
+  }
   function demarrerVosk() {
-    return chargerVosk().then(function () {
+    return Promise.all([chargerVosk(), chargerLexique()]).then(function () {
       return ouvrirMicro().then(function (m) {
         surveiller();
         session = brancher(m, true); rec = session.rec; recoVosk = session.reco; noeudVosk = session.noeud;
         dejaVus = 0; nouvelEnonce = true;
         ecoute = true; voyant.className = "ecoute"; msg.textContent = "je suis ta voix (hors ligne)"; $("b-ecoute").classList.add("actif");
-        dire(serveur.ok ? "J'écoute et j'enregistre chaque ligne validée (son brut, " + m.ctx.sampleRate + " Hz). Parle : tes mots s'affichent au milieu, en bas."
+        var gr = !GRAMMAIRE ? " Reconnaissance libre (?grammaire=0)." : lexique ? " Reconnaissance guidée par le texte."
+               : " Reconnaissance guidée par le texte, sans le lexique du modèle : ferme la fenêtre du serveur et relance lancer_prompteur.ps1.";
+        dire(serveur.ok ? "J'écoute et j'enregistre chaque ligne validée (son brut, " + m.ctx.sampleRate + " Hz). Parle : tes mots s'affichent au milieu, en bas." + gr
                         : "J'écoute, mais le serveur d'enregistrement est absent : rien ne sera gardé. Lance lancer_prompteur.ps1.", !serveur.ok);
       });
     });
@@ -1380,6 +1741,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     document.documentElement.style.setProperty("--taille", Math.max(28, Math.min(110, t + d)) + "px"); afficher(false);
   }
   function basculerEcoute() {
+    if (revue) finirRevue(true);
     if (libre) { finirLibre("appui"); return; }
     if (auto) arreterAuto();
     if (ecoute) arreterReco(); else demarrerReco().catch(function () {});
@@ -1387,6 +1749,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   $("b-ecoute").onclick = basculerEcoute;
   $("b-auto").onclick = function () { if (ecoute) arreterReco(); auto ? arreterAuto() : demarrerAuto(); };
   $("b-assembler").onclick = assembler;
+  $("b-revue").onclick = function () { demarrerRevue($("revue-bloc").checked); };
   $("b-miroir").onclick = function () { scene.classList.toggle("miroir"); this.classList.toggle("actif"); afficher(false); };
   $("b-moins").onclick = function () { taille(-6); };
   $("b-plus").onclick = function () { taille(6); };
@@ -1403,6 +1766,20 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     if (tag === "BUTTON" && (e.key === "Enter" || e.key === " ")) return;
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     var k = e.key;
+    if (revue) {
+      if (k === "Enter") { e.preventDefault(); deciderRevue("bonne"); }
+      else if (k === "x" || k === "X") { e.preventDefault(); deciderRevue("refaire"); }
+      else if (k === "ArrowRight") { e.preventDefault(); deciderRevue("passer"); }
+      else if (k === "ArrowLeft") { e.preventDefault(); jouerRevue(revue.i - 1); }
+      else if (k === "Escape" || k === "v" || k === "V") { e.preventDefault(); finirRevue(true); }
+      else if (e.code === "Space") { e.preventDefault(); pauseRevue(); }
+      else if (k === "h" || k === "H") { $("aide").hidden = !$("aide").hidden; }
+      else if (k === "m" || k === "M") { $("b-miroir").click(); }
+      else if (k === "+" || k === "=") { taille(6); }
+      else if (k === "-") { taille(-6); }
+      else e.preventDefault();   // le reste attend la fin de la revue
+      return;
+    }
     if (libre && (e.code === "Space" || k === "Enter")) { e.preventDefault(); finirLibre("appui"); return; }
     if (libre && k === "Escape") { e.preventDefault(); annulerLibre("Prise libre annulée."); return; }
     if (e.code === "Space") { e.preventDefault(); basculerEcoute(); }
@@ -1418,6 +1795,8 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     else if (k === "e" || k === "E") { e.preventDefault(); editer(ligneCourante()); }
     else if (k === "a" || k === "A") { assembler(); }
     else if (k === "f" || k === "F") { e.preventDefault(); ligneSignalee(e.shiftKey ? -1 : 1); }
+    else if (k === "x" || k === "X") { e.preventDefault(); signalerPrise(cibleSignal()); }
+    else if (k === "v" || k === "V") { e.preventDefault(); demarrerRevue(e.shiftKey || $("revue-bloc").checked); }
     else if (k === "h" || k === "H") { $("aide").hidden = !$("aide").hidden; }
     else if (k === "Escape" && modeRefaire) { modeRefaire.el.classList.remove("refait"); modeRefaire = null; dire("Refaire annulé."); }
     else if (k === "m" || k === "M") { $("b-miroir").click(); }
@@ -1454,10 +1833,12 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   DEBUG.qualite = function (bloc, num) {
     var L = lignes.filter(function (M) { return M.id === bloc && M.num === num; })[0]; if (!L) return null;
     var e = etatQualite(L), fl = L.marge.querySelector(".m-qualite"), an = L.marge.querySelector(".m-analyse");
-    return { k: e && e.k, niveau: e && e.q ? e.q.niveau : null, ignoree: !!(e && e.q && e.q.ignoree), signalee: signalee(L),
+    return { k: e && e.k, niveau: e && e.q ? e.q.niveau : null, ignoree: !!(e && e.q && e.q.ignoree), manuel: !!(e && e.q && e.q.manuel), signalee: signalee(L),
              drapeau: !fl.hidden, classe: fl.className, titre: fl.title, analyse: !an.hidden,
              panneau: L.sous.dataset.vue === "qualite" ? L.sous.textContent : null };
   };
+  DEBUG.signaler = function (bloc, num) { var L = lignes.filter(function (M) { return M.id === bloc && M.num === num; })[0]; return signalerPrise(L).then(function () { return DEBUG.qualite(bloc, num); }); };
+  DEBUG.cibleX = function () { var L = cibleSignal(); return L ? L.id + "/" + L.num : null; };
   DEBUG.signalees = function () { return lignes.filter(function (L) { return signalee(L); }).map(function (L) { return L.id + "/" + L.num + "/" + signalee(L); }); };
   DEBUG.analyse = function () { return { active: !!analyse.active, en_cours: !!analyse.en_cours, attente: Object.keys(attenteServeur), vue: qualiteVue }; };
   DEBUG.relireQualite = rafraichirQualite;
@@ -1468,6 +1849,12 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   };
   DEBUG.rec = function () { return rec ? { n: rec.n, sr: rec.sr, file: rec.file.length, finPrec: rec.finPrec, plancher: rec.plancher, tempsMots: rec.tempsMots.length } : null; };
   DEBUG.pret = chargerServeur;
+  DEBUG.grammaire = function (opt) { return grammaireVosk(opt); };
+  DEBUG.horsLexique = function () { return Object.keys(horsLexique); };
+  DEBUG.chargerLexique = function () { return chargerLexique().then(function (x) { return x ? x.size : 0; }); };
+  DEBUG.modele = chargerVosk;
+  DEBUG.reco = function () { return recoVosk ? { grammaire: !!recoVosk.grammaire, decalage: recoVosk.decalage, phrases: recoVosk.grammaire ? JSON.parse(recoVosk.grammaire).length : 0 } : null; };
+  DEBUG.mots = function (bloc, num) { var L = lignes.filter(function (M) { return M.id === bloc && M.num === num; })[0]; return L ? L.mots.map(function (m) { return [m.n, m.alias, !!m.vu, m.t ? [m.t.s, m.t.e] : null]; }) : null; };
   // Son brut enregistré (secondes depuis le début de l'écoute) en WAV base64, et mots horodatés de Vosk : pour vérifier les coupes.
   DEBUG.audio = function (a, b) {
     var r = rec || DEBUG.dernierRec; if (!r) return null;

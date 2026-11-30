@@ -22,6 +22,12 @@ Points d'accès :
   POST /qualite?bloc=…&ligne=…&prise=…&ignorer=1|0
                                             marque (1) ou démarque (0) la prise « ignorée » dans qualite.json :
                                             son drapeau disparaît, et le reste quand on recalcule
+  POST /qualite?bloc=…&ligne=…&prise=…&manuel=1|0
+                                            signalement à la main (« manuel » dans qualite.json) : la prise est
+                                            « à refaire », quoi qu'en dise le contrôle, même ignorée. Une prise pas
+                                            encore contrôlée mais en file d'analyse est marquée dès la fin de son analyse.
+  GET  /lexique                             les mots que connaît le modèle Vosk (JSON), pour que la page construise
+                                            la grammaire de la reconnaissance avec l'orthographe exacte du modèle
 Tout le reste est servi depuis le dossier du prompteur (fichiers seulement, pas de liste de dossier).
 
 Contrôle de qualité des prises (drapeaux ⚑ de la page) :
@@ -42,8 +48,10 @@ import io
 import json
 import os
 import re
+import struct
 import subprocess
 import sys
+import tarfile
 import threading
 import time
 import urllib.parse
@@ -55,6 +63,7 @@ RACINE_DEFAUT = os.path.join(STUDIO, "videos", "01-ai2040-plan-a", "son", "voix"
 TEXTE_JS = os.path.join(ICI, "texte.js")
 CONTROLE = os.path.join(STUDIO, "pipeline", "son", "controle_voix.py")
 PYTHON_BLENDER = r"C:\Program Files\Blender Foundation\Blender 5.3\5.3\python\bin\python.exe"
+MODELE = os.path.join(ICI, "modele", "vosk-model-small-fr-0.22.tar.gz")
 
 MAX_ENVOI = 20 * 1024 * 1024          # 20 Mo par envoi
 MAX_TEXTE = 4000                      # caractères d'une ligne réécrite
@@ -256,6 +265,80 @@ def lignes_du_bloc(depot, bloc):
     return out
 
 
+# ---------------------------------------------------------------- lexique du modèle Vosk (grammaire de la page)
+SPECIAUX = {"<eps>", "!SIL", "#0", "<s>", "</s>"}
+
+
+def lire_symboles(data):
+    """Table des symboles de sortie d'un FST OpenFst binaire (en-tête, puis tables d'entrée et de sortie)."""
+    pos = [0]
+
+    def lire(fmt):
+        v = struct.unpack_from(fmt, data, pos[0])[0]
+        pos[0] += struct.calcsize(fmt)
+        return v
+
+    def chaine():
+        n = lire("<i")
+        if not 0 <= n <= 4096:
+            raise ValueError("chaîne invalide dans le FST")
+        v = data[pos[0]:pos[0] + n]
+        pos[0] += n
+        return v.decode("utf-8")
+
+    if lire("<i") != 2125659606:
+        raise ValueError("ce n'est pas un FST OpenFst")
+    chaine(); chaine()                       # type de FST, type d'arc
+    lire("<i"); flags = lire("<i")           # version, drapeaux
+    lire("<Q"); lire("<q"); lire("<q"); lire("<q")   # propriétés, état de départ, états, arcs
+    tables = []
+    for bit in (1, 2):                       # 1 : symboles d'entrée, 2 : symboles de sortie
+        if not flags & bit:
+            continue
+        if lire("<i") != 2125658996:
+            raise ValueError("table de symboles invalide")
+        chaine(); lire("<q"); n = lire("<q")
+        if not 0 <= n <= 5_000_000:
+            raise ValueError("table de symboles invalide")
+        mots = []
+        for _ in range(n):
+            mots.append(chaine()); lire("<q")
+        tables.append(mots)
+    if not tables:
+        raise ValueError("le FST n'a pas de table de mots")
+    return tables[-1]
+
+
+class Lexique:
+    """Les mots du modèle : graph/words.txt s'il est dans l'archive, sinon la table de sortie de graph/Gr.fst
+    (modèles légers « lookahead », comme vosk-model-small-fr-0.22). Lu une fois, à la première demande (0,2 s)."""
+    verrou = threading.Lock()
+    corps = None
+
+    @classmethod
+    def json(cls):
+        with cls.verrou:
+            if cls.corps is None:
+                t0 = time.monotonic()
+                mots = None
+                try:
+                    with tarfile.open(MODELE, "r:gz") as tf:
+                        membres = {m.name.split("/", 1)[-1]: m for m in tf if m.isfile()}
+                        if "graph/words.txt" in membres:
+                            texte = tf.extractfile(membres["graph/words.txt"]).read().decode("utf-8")
+                            mots = [l.split()[0] for l in texte.splitlines() if l.strip()]
+                        elif "graph/Gr.fst" in membres:
+                            mots = lire_symboles(tf.extractfile(membres["graph/Gr.fst"]).read())
+                except (OSError, tarfile.TarError, ValueError, struct.error, UnicodeDecodeError) as e:
+                    raise Refus(503, f"lexique du modèle illisible ({e})")
+                if not mots:
+                    raise Refus(503, "lexique du modèle introuvable dans l'archive")
+                mots = [m for m in mots if m not in SPECIAUX]
+                cls.corps = json.dumps({"modele": os.path.basename(MODELE), "mots": mots}, ensure_ascii=False).encode("utf-8")
+                journal(f"[lexique] {len(mots)} mots du modèle lus ({time.monotonic() - t0:.1f} s)")
+            return cls.corps
+
+
 # ---------------------------------------------------------------- contrôle de qualité (qualite.json)
 def python_numpy():
     """(Python avec numpy, ou None ; d'où il vient, ou pourquoi il manque)"""
@@ -282,7 +365,8 @@ class Qualite:
         self.file = []          # tâches en attente : None = prises pas encore contrôlées, "bloc/ligne/k" = une prise
         self.courantes = []     # tâches de l'analyse en cours
         self.en_cours = False
-        self.attente = {}       # (bloc, ligne, k) -> bool : « ignorer » pas encore écrit (reçu pendant une analyse)
+        self.attente = {}       # (bloc, ligne, k) -> {"ignoree"|"manuel": bool} : marques pas encore écrites
+                                # (reçues pendant une analyse, ou sur une prise pas encore contrôlée mais en file)
         self.cache = None       # dernier qualite.json lu (jamais modifié sur place : remplacé)
         self.signature = None
         self.fil = None
@@ -318,49 +402,80 @@ class Qualite:
         if isinstance(d, dict) and isinstance(d.get("blocs"), dict):
             self.cache, self.signature = d, sig
 
+    def _attendue(self, b, l, k):
+        """sous self.cond : la prise va-t-elle avoir un contrôle (en file ou en cours, ou prises pas encore contrôlées) ?"""
+        if not self.active:
+            return False
+        taches = self.file + self.courantes
+        if f"{b}/{l}/{k}" in taches:
+            return True
+        return None in taches and os.path.isfile(self.depot.chemin(b, self.depot.nom_prise(b, l, k)))
+
     def _ecrire_attente(self):
-        """sous self.cond et hors analyse : écrit les « ignorer » en attente, sur une relecture faite juste avant"""
+        """sous self.cond et hors analyse : écrit les marques en attente, sur une relecture faite juste avant.
+        Une marque sur une prise qui n'a pas encore de contrôle attend la fin de son analyse (abandonnée si elle n'en aura pas)."""
         if not self.attente:
             self._relire()
             return
         p = self._chemin()
-        with open(p, encoding="utf-8") as f:
-            d = json.load(f)
-        for (b, l, k), oui in self.attente.items():
-            e = self.entree(d, b, l, k)
-            if e is not None:
-                e["ignoree"] = oui
-        self.depot.ecrire_json("qualite.json", d)
-        self.attente.clear()
-        st = os.stat(p)
-        self.cache, self.signature = d, (st.st_mtime_ns, st.st_size)
+        try:
+            with open(p, encoding="utf-8") as f:
+                d = json.load(f)
+        except FileNotFoundError:
+            d = None
+        restantes, ecrire = {}, False
+        for (b, l, k), champs in self.attente.items():
+            e = self.entree(d, b, l, k) if d is not None else None
+            if e is None:
+                if self._attendue(b, l, k):
+                    restantes[(b, l, k)] = champs
+                else:
+                    journal(f"[qualité] marque de {b}/{l}/{k} abandonnée : la prise n'a pas de contrôle")
+                continue
+            e.update(champs)
+            ecrire = True
+        if ecrire:
+            self.depot.ecrire_json("qualite.json", d)
+            st = os.stat(p)
+            self.cache, self.signature = d, (st.st_mtime_ns, st.st_size)
+        else:
+            self._relire()
+        self.attente = restantes
 
     def etat(self):
         """(contenu de qualite.json ou None, état de l'analyse) pour GET /prises"""
         with self.cond:
             if not self.en_cours:
                 self._relire()
-            d, attente = self.cache, dict(self.attente)
+            d, attente = self.cache, {c: dict(v) for c, v in self.attente.items()}
             en_file = sorted(set(t for t in self.file + self.courantes if t))
             en_cours = self.en_cours or bool(self.file)
-        if d is not None and attente:
-            d = json.loads(json.dumps(d))   # copie : le cache ne change pas
-            for (b, l, k), oui in attente.items():
+        if attente and (d is not None or any(v.get("manuel") for v in attente.values())):
+            d = json.loads(json.dumps(d)) if d is not None else {"version": 1, "blocs": {}}   # copie : le cache ne change pas
+            for (b, l, k), champs in attente.items():
                 e = self.entree(d, b, l, k)
-                if e is not None:
-                    e["ignoree"] = oui
+                if e is None:
+                    if not champs.get("manuel"):
+                        continue
+                    # prise signalée à la main avant la fin de son analyse : la page montre déjà la marque
+                    lp = d.setdefault("blocs", {}).setdefault(b, {}).setdefault("lignes", {}).setdefault(str(l), {})
+                    e = lp.setdefault("prises", {}).setdefault(str(k), {"niveau": None, "raisons": [], "attente": True})
+                e.update(champs)
         return d, {"active": self.active, "en_cours": en_cours and self.active, "attente": en_file}
 
-    def ignorer(self, b, l, k, oui):
+    def marquer(self, b, l, k, champ, oui):
+        """champ « ignoree » (le drapeau automatique est retiré) ou « manuel » (signalée à la main : à refaire)"""
         with self.cond:
             if not self.en_cours:
                 self._relire()
-            if self.cache is None or self.entree(self.cache, b, l, k) is None:
+            existe = self.cache is not None and self.entree(self.cache, b, l, k) is not None
+            if not existe and not (champ == "manuel" and self._attendue(b, l, k)):
                 raise Refus(404, f"pas de contrôle de qualité pour {b} ligne {l} prise p{k}")
             avant = self.attente.get((b, l, k))
-            self.attente[(b, l, k)] = oui
-            if self.en_cours:
-                return {"bloc": b, "ligne": l, "prise": k, "ignoree": oui, "ecrit": False}
+            self.attente.setdefault((b, l, k), {})[champ] = oui
+            res = {"bloc": b, "ligne": l, "prise": k, champ: oui, "ecrit": False}
+            if self.en_cours or not existe:
+                return res
             try:
                 self._ecrire_attente()
             except (OSError, ValueError) as e:
@@ -369,7 +484,8 @@ class Qualite:
                 else:
                     self.attente[(b, l, k)] = avant
                 raise Refus(500, f"qualite.json n'a pas pu être écrit ({e})")
-        return {"bloc": b, "ligne": l, "prise": k, "ignoree": oui, "ecrit": True}
+        res["ecrit"] = True
+        return res
 
     # -- file d'analyse
     def demarrer(self):
@@ -561,6 +677,15 @@ class Prompteur(http.server.SimpleHTTPRequestHandler):
                 p = self.params()
                 b, l, k = self.p_bloc(p), self.p_entier(p, "ligne", 1, 999), self.p_entier(p, "k", 1, 9999)
                 return self.envoyer_fichier(self.depot.chemin(b, self.depot.nom_prise(b, l, k)), "audio/wav")
+            if chemin == "/lexique":
+                corps = Lexique.json()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(corps)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(corps)
+                return
             if chemin == "/assemblage":
                 b = self.p_bloc(self.params())
                 return self.envoyer_fichier(self.depot.chemin(f"{b}_moi.wav"), "audio/wav")
@@ -674,14 +799,22 @@ class Prompteur(http.server.SimpleHTTPRequestHandler):
 
     def marquer_qualite(self, p):
         b, l, k = self.p_bloc(p), self.p_entier(p, "ligne", 1, 999), self.p_entier(p, "prise", 1, 9999)
-        v = p.get("ignorer", "")
-        if v not in ("0", "1"):
-            raise Refus(400, "paramètre ignorer invalide (0 ou 1)")
+        champs = [(c, p[c]) for c in ("ignorer", "manuel") if c in p]
+        if not champs:
+            raise Refus(400, "paramètre ignorer ou manuel attendu (0 ou 1)")
+        for c, v in champs:
+            if v not in ("0", "1"):
+                raise Refus(400, f"paramètre {c} invalide (0 ou 1)")
         if not self.qualite:
             raise Refus(503, "contrôle de qualité indisponible")
-        res = self.qualite.ignorer(b, l, k, v == "1")
-        self.log_message("qualité %s ligne %d p%d : %s%s", b, l, k, "ignorée" if v == "1" else "plus ignorée",
-                         "" if res["ecrit"] else " (écrit après l'analyse en cours)")
+        res = {}
+        for c, v in champs:
+            r = self.qualite.marquer(b, l, k, "ignoree" if c == "ignorer" else "manuel", v == "1")
+            ecrit = res.get("ecrit", True) and r["ecrit"]
+            res.update(r)
+            res["ecrit"] = ecrit
+            quoi = ("ignorée" if v == "1" else "plus ignorée") if c == "ignorer" else ("signalée à la main" if v == "1" else "plus signalée à la main")
+            self.log_message("qualité %s ligne %d p%d : %s%s", b, l, k, quoi, "" if r["ecrit"] else " (écrit après l'analyse en cours)")
         return res
 
     def choisir(self, p):
