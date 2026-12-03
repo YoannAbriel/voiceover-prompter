@@ -341,8 +341,20 @@ def description_texte(chemin, racine=None):
             "dossier": ident_texte(racine)}
 
 
+def textes_archives():
+    """textes déjà enregistrés ou de test (textes.json « archives », par nom de fichier ou identifiant) : cachés de la liste"""
+    try:
+        with open(CONFIG_TEXTES, encoding="utf-8") as f:
+            a = json.load(f).get("archives", [])
+        return {x for x in a if isinstance(x, str)}
+    except (OSError, ValueError, AttributeError):
+        return set()
+
+
 def textes_disponibles():
-    out = [description_texte(p) for p in sorted(glob.glob(os.path.join(VIDEOS, "*", "script", "lecture_*.md")))]
+    arch = textes_archives()
+    out = [description_texte(p) for p in sorted(glob.glob(os.path.join(VIDEOS, "*", "script", "lecture_*.md")))
+           if os.path.basename(p) not in arch and ident_texte(p) not in arch]
     if TEXTE is not None:   # le texte ouvert garde son dossier (--racine), même s'il vient d'ailleurs
         out = [t for t in out if t["id"] != TEXTE["lecture"]] + [description_texte(TEXTE["chemin"], TEXTE["racine"])]
         out.sort(key=lambda t: t["id"])
