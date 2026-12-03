@@ -5,12 +5,13 @@
   "lecture_test_micro.md": "son/voix/test_micro",
   "lecture_acte2_v1.md": "son/voix/acte2_v1"
  },
- "_aide_archives": "Textes déjà enregistrés ou de test : cachés de la liste du prompteur, mais toujours ouvrables avec --lecture. Leurs prises restent dans leur dossier.",
+ "_aide_archives": "Textes déjà enregistrés ou de test : cachés de la liste du prompteur (case « montrer ce qui est déjà fait » dans le menu ⋯ pour les revoir, marqués ✓). Leurs prises restent dans leur dossier.",
  "archives": [
   "lecture_actes0-1.md",
   "lecture_acte2_v1.md",
   "lecture_ouverture_inventions.md",
   "lecture_v4.md",
-  "lecture_test_micro.md"
+  "lecture_test_micro.md",
+  "lecture_accroche_ouverture.md"
  ]
 }

@@ -20,7 +20,7 @@ Le script démarre `serveur.py` sur **127.0.0.1:8778** dans une fenêtre réduit
 
 La correspondance se règle dans `textes.json` (clé : le nom du fichier, ou son chemin depuis le studio pour viser un seul texte ; valeur : un chemin relatif au dossier de la vidéo, ou absolu). Relancer le serveur après l'avoir modifiée. Le texte choisi est retenu dans `dernier_texte.json` (local).
 
-**Textes archivés.** Les textes déjà enregistrés ou de test vont dans la liste « archives » de `textes.json` : ils disparaissent du menu du prompteur, mais restent ouvrables avec `--lecture`, et leurs prises ne bougent pas. Une longue séance se découpe en plusieurs textes de lecture (par exemple `lecture_acte3a.md`, `lecture_acte3b.md`), un par partie, pour enregistrer petit à petit : chacun a son dossier de prises.
+**Textes archivés.** Les textes déjà enregistrés ou de test vont dans la liste « archives » de `textes.json` : ils disparaissent du menu du prompteur (la case « montrer ce qui est déjà fait », dans le menu ⋯, les réaffiche, marqués ✓), mais restent ouvrables, et leurs prises ne bougent pas. Une longue séance se découpe en plusieurs textes de lecture (par exemple `lecture_acte3a.md`, `lecture_acte3b.md`), un par partie, pour enregistrer petit à petit : chacun a son dossier de prises.
 Première installation : `python -I installer.py` télécharge la bibliothèque Vosk (5,8 Mo) et le modèle français (42 Mo), qui ne sont pas dans le dépôt.
 
 **Après une mise à jour du prompteur, fermer la fenêtre du serveur avant de relancer** : le script réutilise un serveur qui tourne déjà, et l'ancien serveur ne connaît pas les nouvelles adresses (`/lexique`, `manuel`, `/textes`, `/texte.js`). Recharger la page ne suffit pas.

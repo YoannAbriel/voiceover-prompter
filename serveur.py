@@ -352,11 +352,15 @@ def textes_archives():
 
 
 def textes_disponibles():
+    """tous les textes de lecture ; ceux de textes.json « archives » portent archive=True (la page les cache par défaut)"""
     arch = textes_archives()
-    out = [description_texte(p) for p in sorted(glob.glob(os.path.join(VIDEOS, "*", "script", "lecture_*.md")))
-           if os.path.basename(p) not in arch and ident_texte(p) not in arch]
+    out = []
+    for p in sorted(glob.glob(os.path.join(VIDEOS, "*", "script", "lecture_*.md"))):
+        t = description_texte(p); t["archive"] = os.path.basename(p) in arch or ident_texte(p) in arch; out.append(t)
     if TEXTE is not None:   # le texte ouvert garde son dossier (--racine), même s'il vient d'ailleurs
-        out = [t for t in out if t["id"] != TEXTE["lecture"]] + [description_texte(TEXTE["chemin"], TEXTE["racine"])]
+        ouvert = description_texte(TEXTE["chemin"], TEXTE["racine"])
+        ouvert["archive"] = any(t["archive"] for t in out if t["id"] == TEXTE["lecture"])
+        out = [t for t in out if t["id"] != TEXTE["lecture"]] + [ouvert]
         out.sort(key=lambda t: t["id"])
     return out
 
@@ -893,7 +897,7 @@ class Prompteur(http.server.SimpleHTTPRequestHandler):
                 self.wfile.write(corps)
                 return
             if chemin == "/textes":
-                ts = [{k: t[k] for k in ("id", "video", "nom", "dossier")} for t in textes_disponibles()]
+                ts = [{k: t.get(k, False) for k in ("id", "video", "nom", "dossier", "archive")} for t in textes_disponibles()]
                 return self.envoyer_json({"courant": TEXTE and TEXTE["lecture"], "textes": ts})
             if chemin == "/lexique":
                 corps = Lexique.json()
