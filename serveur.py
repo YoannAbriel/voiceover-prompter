@@ -49,6 +49,8 @@ Points d'accès :
                                             signalement à la main (« manuel » dans qualite.json) : la prise est
                                             « à refaire », quoi qu'en dise le contrôle, même ignorée. Une prise pas
                                             encore contrôlée mais en file d'analyse est marquée dès la fin de son analyse.
+  GET  /original?id=N                       la prise d'origine (séances passées) d'une ligne d'élan, coupée s'il le faut :
+                                            N vient de « originaux » dans /texte.js (originaux.py). Lecture seule.
   GET  /lexique                             les mots que connaît le modèle Vosk (JSON), pour que la page construise
                                             la grammaire de la reconnaissance avec l'orthographe exacte du modèle
 Tout le reste est servi depuis le dossier du prompteur (fichiers seulement, pas de liste de dossier).
@@ -385,6 +387,67 @@ def installer_texte(chemin, racine, donnees):
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(donnees, f, ensure_ascii=False)
         remplacer(tmp, INSTANTANE)
+
+
+ORIGINAUX = []        # morceaux servis par /original : [(fichier, début, fin)], refaits à chaque /texte.js
+
+
+def module_originaux():
+    spec = importlib.util.spec_from_file_location("originaux_prompteur", os.path.join(ICI, "originaux.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def calculer_originaux():
+    """« originaux » de chaque bloc (lignes d'élan → prise d'origine) ; les dossiers des textes pas archivés de la même
+    vidéo (la séance en cours) ne servent qu'à défaut. Sans originaux.py, rien : la page cache les boutons."""
+    global ORIGINAUX
+    if TEXTE is None or not os.path.isfile(os.path.join(ICI, "originaux.py")):
+        return
+    video = os.path.dirname(os.path.dirname(TEXTE["chemin"]))
+    voix = os.path.join(video, "son", "voix")
+    # la séance en cours : le dossier du texte ouvert et ceux des textes de la même famille pas encore archivés
+    # (lecture_v4_fin.md → lecture_v4_*.md) ; leurs prises ne servent qu'à défaut (une ligne neuve relue ailleurs en élan)
+    exclus = {TEXTE["racine"]}
+    nom = re.sub(r"^lecture_|\.md$", "", os.path.basename(TEXTE["chemin"]))
+    famille = nom.split("_")[0] + "_" if "_" in nom else None
+    for t in textes_disponibles():
+        meme_video = os.path.normcase(os.path.dirname(os.path.dirname(t["chemin"]))) == os.path.normcase(video)
+        if famille and not t["archive"] and t["nom"].startswith(famille) and meme_video:
+            exclus.add(t["racine"])
+    try:
+        ORIGINAUX, _ = module_originaux().pour_le_texte(TEXTE["donnees"]["blocs"], voix, sorted(exclus))
+    except Exception as e:      # jamais bloquant : la page marche sans
+        journal(f"[originaux] pas calculés ({e})")
+
+
+def morceau_wav(chemin, debut, fin):
+    """le WAV, ou son morceau [debut, fin] (secondes), avec 15 ms de fondu à chaque bord coupé"""
+    with open(chemin, "rb") as f:
+        octets = f.read()
+    if debut is None:
+        return octets
+    with wave.open(io.BytesIO(octets)) as w:
+        sr, nc, sw, n = w.getframerate(), w.getnchannels(), w.getsampwidth(), w.getnframes()
+        a, b = max(0, int(debut * sr)), min(n, int(fin * sr))
+        w.setpos(a)
+        brut = bytearray(w.readframes(max(0, b - a)))
+    if sw == 3 or sw == 2:
+        pas, nf = sw * nc, int(0.015 * sr)
+        total = len(brut) // pas
+        for i in list(range(min(nf, total))) + list(range(max(0, total - nf), total)):
+            g = min(i, total - 1 - i) / nf
+            if g >= 1:
+                continue
+            for c in range(nc):
+                o = i * pas + c * sw
+                v = int.from_bytes(brut[o:o + sw], "little", signed=True)
+                brut[o:o + sw] = int(v * g).to_bytes(sw, "little", signed=True)
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(nc); w.setsampwidth(sw); w.setframerate(sr); w.writeframes(bytes(brut))
+    return out.getvalue()
 
 
 def lire_etat():
@@ -888,9 +951,28 @@ class Prompteur(http.server.SimpleHTTPRequestHandler):
             if chemin == "/texte.js":
                 if TEXTE is None:
                     return super().do_GET()
+                calculer_originaux()
                 corps = ("window.PROMPTEUR = " + json.dumps(TEXTE["donnees"], ensure_ascii=False, indent=1) + ";\n").encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/javascript; charset=utf-8")
+                self.send_header("Content-Length", str(len(corps)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(corps)
+                return
+            if chemin == "/original":
+                n = self.p_entier(self.params(), "id", 0, 9999)
+                if n >= len(ORIGINAUX):
+                    raise Refus(404, "original inconnu : recharge la page")
+                f, a, b = ORIGINAUX[n]
+                try:
+                    corps = morceau_wav(f, a, b)
+                except FileNotFoundError:
+                    raise Refus(404, "fichier de la prise d'origine introuvable")
+                except (OSError, wave.Error, EOFError) as e:
+                    raise Refus(500, f"prise d'origine illisible ({e})")
+                self.send_response(200)
+                self.send_header("Content-Type", "audio/wav")
                 self.send_header("Content-Length", str(len(corps)))
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()

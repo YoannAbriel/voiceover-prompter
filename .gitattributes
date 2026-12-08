@@ -1,0 +1,4 @@
+# Fins de ligne (Gardien, 06/12/2026) : git normalise les textes, pour que les commits ne montrent que les vraies modifications.
+* text=auto
+# Les scripts shell partent sur des machines Linux (pods, GB10) : toujours en LF.
+*.sh text eol=lf

@@ -49,9 +49,49 @@ def lire(chemin):
     return [x for x in blocs if x["lignes"]]
 
 
+RE_ELAN = re.compile(r"^\s*\*\(élan\)\*\s*")
+
+
+def _mots(t):
+    t = RE_ELAN.sub("", t)
+    t = re.sub(r"\*\([^)]*\)\*|[*‖/«»“”\"…:;,.!?()\[\]–—]", " ", t).lower().replace("‑", "-").replace("’", "'")
+    return t.replace("-", " ").replace("'", " ").split()
+
+
+def variantes(blocs):
+    """Repère les variantes : b["variante_de"] = id du bloc principal (dans ce texte ou non), b["variantes"] = ses variantes.
+    1. l'intention parle de « variante » et nomme un bloc (« variante de f2-03 », « la première ligne de f2-01, en variante ») ;
+    2. sinon, un bloc plus haut dans le texte dont une ligne neuve est presque la même (60 % des mots au moins, sans être
+       identique) et qui partage au moins une autre ligne : r-30 et f2-02.
+    Le mot à mot des différences est calculé par la page, ligne par ligne."""
+    import difflib
+    ids = [b["id"] for b in blocs]
+    for i, b in enumerate(blocs):
+        de = None
+        if re.search(r"variante", b.get("intention", ""), re.I):
+            for m in re.finditer(r"(?<![\w-])([a-z]{1,3}\d?[-‐‑]\d+[a-z]?)(?![\w-])", b["intention"]):
+                ref = re.sub(r"[‐‑]", "-", m.group(1))
+                if ref != b["id"]:
+                    de = ref; break
+        if not de:
+            neuves = [_mots(l) for l in b["lignes"] if not RE_ELAN.match(l)]
+            for a in blocs[:i]:
+                la = [_mots(l) for l in a["lignes"]]
+                communes = sum(1 for l in b["lignes"] if _mots(l) in la)
+                proches = sum(1 for n in neuves if n not in la and any(
+                    difflib.SequenceMatcher(None, n, x, autojunk=False).ratio() >= 0.6 for x in la))
+                if proches and communes:
+                    de = a["id"]
+        if de:
+            b["variante_de"] = de
+            if de in ids:
+                blocs[ids.index(de)].setdefault("variantes", []).append(b["id"])
+    return blocs
+
+
 def donnees(src, ident=None):
     """le texte pour la page : {source, lecture (identifiant), blocs}"""
-    return {"source": os.path.basename(src), "lecture": ident or os.path.abspath(src).replace("\\", "/"), "blocs": lire(src)}
+    return {"source": os.path.basename(src), "lecture": ident or os.path.abspath(src).replace("\\", "/"), "blocs": variantes(lire(src))}
 
 
 def main():

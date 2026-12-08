@@ -62,21 +62,70 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
 #scene.detachee #ligne-lecture { opacity: .3; }
 #texte { position: absolute; left: 0; right: 0; top: 0; padding: 0 8vw 70vh max(8vw, 250px); transition: transform .2s ease-out; will-change: transform; }
 .bloc { padding-top: 30vh; }
-.bloc-tete { font-size: 18px; color: var(--dim); margin-bottom: 18px; line-height: 1.4; }
-.bloc-tete b { color: var(--accent); font-size: 26px; font-family: Consolas, monospace; margin-right: 10px; }
-.bloc-tete .intention { display: block; color: #b9b3a8; font-style: italic; margin-top: 6px; max-width: 70ch; }
+/* Tête de bloc : l'identifiant, l'intention en une ligne courte et grande ; la consigne complète et le repère (pour le
+   montage) se replient. Une variante porte un bandeau « VARIANTE de … ». */
+.bloc-tete { font-size: 22px; color: #9a958c; margin-bottom: 22px; line-height: 1.35; max-width: 40em; }
+.bloc-tete .bt-id { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+.bloc-tete b { color: var(--accent); font-size: 30px; font-family: Consolas, monospace; }
+.bloc-tete .bt-titre { color: #cfc9be; font-size: 24px; }
 .bloc-tete .optionnel { color: #9fb7ff; }
+.bloc-tete .intention-courte { display: block; color: #ffe2b8; font-size: 32px; line-height: 1.22; margin-top: 6px; font-weight: 600; }
+.bloc-tete .puces { display: flex; flex-wrap: wrap; gap: 8px 10px; margin-top: 8px; align-items: center; }
+.bloc-tete .puce { font-size: 18px; padding: 2px 12px; border-radius: 14px; border: 1px solid #444; color: #d6d1c7; background: #141414; }
+.bloc-tete .puce.elan { border-color: #4a4a4a; color: #a8a296; }
+.bloc-tete .puce.neuve { border-color: #7a5a24; color: var(--accent); }
+.bloc-tete details { font-size: 17px; color: #9a958c; align-self: center; }
+.bloc-tete details[open] { flex-basis: 100%; }
+.bloc-tete summary { cursor: pointer; color: #77736c; font-size: 16px; list-style: none; }
+.bloc-tete summary::-webkit-details-marker { display: none; }
+.bloc-tete summary:hover { color: #b9b3a8; }
+.bloc-tete details p { margin: 6px 0 0; max-width: 70ch; }
+.bandeau { display: inline-block; padding: 4px 14px; align-self: center; border-radius: 6px; font-size: 22px; font-weight: 700; letter-spacing: .04em; }
+.bandeau.variante { background: #3d2c05; color: #ffd36a; border: 2px solid #c8961e; }
+.bandeau.variante span { font-weight: 400; font-size: 18px; letter-spacing: 0; color: #e8cf96; margin-left: 10px; }
+.bandeau.principal { background: #0f1d12; color: #8fd6a0; border: 1px solid #2f6b3d; font-size: 18px; font-weight: 600; }
 .lig { position: relative; margin: 0 0 .45em; font-size: var(--taille); }
 .ligne { font-size: var(--taille); line-height: 1.35; margin: 0; max-width: 26ch; }
 .mot { color: var(--fg); transition: color .2s; cursor: pointer; }
-.mot.fort { font-weight: 700; color: #fff; }
+.mot.fort { font-weight: 800; color: #fff; box-shadow: inset 0 -.14em 0 rgba(255,180,84,.55); }   /* gras = appuyer : souligné épais */
 .mot.dit { color: var(--said); }
 .mot.courant { color: var(--accent); text-decoration: underline; text-underline-offset: 6px; }
-.marque { color: var(--pause); font-weight: 700; margin: 0 .15em; }
-.souffle { color: var(--bleu); margin: 0 .15em; }
+/* ‖ = un blanc net : un trait vertical rouge ; / = souffle possible ; (N s) = une jauge d'une case par seconde */
+.marque { display: inline-block; width: .11em; min-width: 4px; height: .95em; background: var(--pause); border-radius: 2px; margin: 0 .32em; vertical-align: -.12em; }
+.souffle { color: var(--bleu); margin: 0 .12em; opacity: .75; }
 .note { color: var(--bleu); font-size: .5em; font-style: italic; margin: 0 .2em; white-space: nowrap; }
+.jauge { display: inline-flex; gap: .08em; align-items: center; vertical-align: .05em; margin: 0 .3em; white-space: nowrap; }
+.jauge i { display: inline-block; height: .34em; width: .5em; border-radius: .08em; background: #5b7fb8; }
+.jauge i.demi { width: .25em; }
+.jauge em { font-style: normal; font-size: .42em; color: #8fb0e6; margin-left: .25em; font-weight: 600; }
+/* Ligne d'élan : déjà dans la vidéo, relue pour le ton. Plus petite, grise, en retrait, avec son badge et ▶ original. */
+.badge-elan { display: flex; align-items: center; gap: 12px; font-size: 16px; letter-spacing: .07em; text-transform: uppercase; color: #8d887f; margin: 0 0 4px; }
+.badge-elan .b-original { text-transform: none; letter-spacing: 0; font: inherit; font-size: 17px; padding: 3px 14px; border-radius: 15px; cursor: pointer;
+  background: #102033; color: #bcd6ff; border: 1px solid #3c6aa8; }
+.badge-elan .b-original:hover, .badge-elan .b-original:focus-visible { border-color: #8fb8ff; outline: none; }
+.badge-elan .b-original.joue { background: #1d3d66; color: #fff; }
+.badge-elan .b-original:disabled { opacity: .35; cursor: default; }
+.badge-elan .orig-info { text-transform: none; letter-spacing: 0; font-size: 14px; color: #6f6b64; }
+.lig.elan { padding-left: .9em; }
+.lig.elan .ligne { font-size: calc(var(--taille) * .7); max-width: 34ch; border-left: 4px dotted #4a4743; padding-left: .45em; }
+.lig.elan .mot, .lig.elan .mot.fort { color: #aaa49a; }
+.lig.elan .mot.fort { box-shadow: inset 0 -.12em 0 rgba(170,164,154,.35); }
+.lig.elan .mot.dit { color: #67635c; }
+.lig.elan .mot.courant { color: var(--accent); }
+.lig.elan .marge { top: calc(26px + var(--taille) * .2); }
+/* Ligne neuve dans un bloc qui a des lignes d'élan : c'est elle qui sera montée, une barre ambre la signale */
+.lig.neuve::before { content: ""; position: absolute; left: -11px; top: .25em; bottom: .25em; width: 6px; border-radius: 3px; background: var(--accent); }
+/* Ligne courante : une bande claire derrière toute la ligne */
+.lig.cour { background: rgba(255,255,255,.05); box-shadow: 0 0 0 12px rgba(255,255,255,.05); border-radius: 6px; }
+/* Variante : les mots qui changent par rapport au bloc principal, et ce que disait le principal */
+.mot.change { background: rgba(255,196,60,.2); color: #ffe08a; border-radius: .12em; box-shadow: 0 0 0 .06em rgba(255,196,60,.45); }
+.lig.elan .mot.change { color: #e9d49a; }
+.diff-ref { font-size: 21px; color: #a29c92; margin: 0 0 6px; }
+.diff-ref s { color: #ff8f7a; text-decoration-thickness: 2px; }
+.diff-ref .ident { color: #6f9f7a; }
 /* Ligne validée ou déjà enregistrée : tout en gris, ponctuation comprise */
-.lig.faite .ligne, .lig.faite .mot, .lig.faite .mot.fort, .lig.faite .marque, .lig.faite .souffle, .lig.faite .note { color: var(--said); }
+.lig.faite .ligne, .lig.faite .mot, .lig.faite .mot.fort, .lig.faite .souffle, .lig.faite .note { color: var(--said); }
+.lig.faite .marque { opacity: .55; }
 .lig.faite .mot.courant { color: var(--accent); }
 .lig.refait .mot, .lig.refait .mot.fort { color: var(--fg); }
 .lig.refait .mot.dit { color: var(--said); }
@@ -177,7 +226,8 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   <kbd>F</kbd> ligne signalée suivante · <kbd>Maj</kbd>+<kbd>F</kbd> précédente · <kbd>X</kbd> signaler toi-même la prise réécoutée (à refaire ; X de nouveau : retirer)<br>
   <kbd>V</kbd> revue : les prises signalées à la suite (<kbd>Maj</kbd>+<kbd>V</kbd> : tout le bloc) · pendant la revue : <kbd>Entrée</kbd> bonne · <kbd>X</kbd> à refaire · <kbd>→</kbd> passer · <kbd>←</kbd> précédente · <kbd>Espace</kbd> pause · <kbd>Échap</kbd> quitter<br>
   Marge : ✓ prises · <span style="color:#ff7a66">⚑&#xFE0E;</span> à refaire · <span style="color:#ffb454">⚑&#xFE0E;</span> à écouter (clic : raisons) · ▶ réécouter · ⟲ refaire · ◉ prise libre · ✎ réécrire · ★ choisir la prise<br>
-  <span style="color:#e0533d">‖</span> blanc net · <span style="color:#6f8fbf">/</span> souffle possible · gras = appuyer
+  <kbd>O</kbd> écouter l'original d'une ligne d'élan (grise, « déjà dans la vidéo ») · barre ambre = ligne neuve, celle qu'on garde · surligné = ce qui change dans une variante<br>
+  <span style="display:inline-block;width:4px;height:1em;background:#e0533d;vertical-align:-2px;border-radius:2px"></span> blanc net · <span style="color:#6f8fbf">/</span> souffle possible · <span style="box-shadow:inset 0 -3px 0 rgba(255,180,84,.55);font-weight:800;color:#fff">souligné</span> = appuyer · <span style="display:inline-block;width:10px;height:6px;background:#5b7fb8;border-radius:1px"></span><span style="display:inline-block;width:10px;height:6px;background:#5b7fb8;border-radius:1px;margin-left:2px"></span> blanc compté (une case par seconde)
 </div>
 <div id="retour">
   <div><h3>Niveau du micro</h3><div id="vu"><i></i></div><div id="vu-info">micro fermé</div></div>
@@ -279,13 +329,13 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   // ---- Construction : chaque ligne du texte est un objet durable, ses mots sont reconstruits si on la réécrit ----
   var RE_MORCEAUX = /(\*\*[^*]+\*\*|\*\([^)]*\)\*|(?<!\*)\*(?!\*)[^*]+(?<!\*)\*(?!\*)|‖|\s\/\s)/;
   var RE_NOTES = /\*\([^)]*\)\*|(?<!\*)\*(?!\*)[^*]+(?<!\*)\*(?!\*)/g;
+  var RE_ELAN = /^\s*\*\(élan\)\*\s*/;   // ligne d'élan : déjà dans la vidéo, relue pour le ton
   function construire() {
     texte.innerHTML = ""; lignes = [];
     blocs.forEach(function (b, ib) {
       var div = document.createElement("section"); div.className = "bloc"; div.dataset.bloc = ib;
       var tete = document.createElement("div"); tete.className = "bloc-tete";
-      tete.innerHTML = "<b>" + echapper(b.id) + "</b>" + (b.optionnel ? '<span class="optionnel">optionnel · </span>' : "") + echapper(b.titre) +
-        (b.intention ? '<span class="intention">' + echapper(b.intention) + "</span>" : "");
+      tete.innerHTML = teteDeBloc(b);
       if (b.acte && (ib === 0 || blocs[ib - 1].acte !== b.acte)) {
         var at = document.createElement("div"); at.className = "acte-tete"; at.textContent = b.acte; div.appendChild(at);
       }
@@ -306,7 +356,23 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
           '<button type="button" class="m-choix" title="Choisir la prise (C pour passer à la suivante)" hidden>★</button>';
         L.p = document.createElement("p"); L.p.className = "ligne";
         L.sous = document.createElement("div"); L.sous.className = "sous";
-        L.el.appendChild(L.marge); L.el.appendChild(L.p); L.el.appendChild(L.sous);
+        L.elan = RE_ELAN.test(t);
+        L.el.appendChild(L.marge);
+        if (L.elan) {
+          L.el.classList.add("elan");
+          var og = (b.originaux || {})[String(il)];
+          L.original = og || null;
+          L.badge = document.createElement("div"); L.badge.className = "badge-elan";
+          L.badge.innerHTML = "<span>déjà dans la vidéo · pour le ton</span>" +
+            '<button type="button" class="b-original" title="Écouter la prise montée d\'origine (O)"' + (og ? "" : " disabled") + ">▶ original</button>" +
+            '<span class="orig-info">' + (og ? echapper(infoOriginal(og)) : "original introuvable") + "</span>";
+          L.badge.querySelector(".b-original").onclick = function () { jouerOriginal(L); };
+          if (og) L.badge.querySelector(".b-original").title = "Écouter la prise montée d'origine (O)\n" + og.source + (og.date ? ", " + og.date : "") +
+            (og.mode !== "exacte" ? "\nTexte de l'original : « " + og.texte.replace(RE_NOTES, " ").replace(/\*\*/g, "").replace(/\s+/g, " ").trim() + " »" : "");
+          L.el.appendChild(L.badge);
+        } else if (b.lignes.some(function (x) { return RE_ELAN.test(x); })) L.el.classList.add("neuve");
+        L.diff = document.createElement("div"); L.diff.className = "diff-ref"; L.diff.hidden = true; L.el.appendChild(L.diff);
+        L.el.appendChild(L.p); L.el.appendChild(L.sous);
         L.marge.querySelector(".m-ecoute").onclick = function () { jouer(L); };
         L.marge.querySelector(".m-refaire").onclick = function () { refaire(L); };
         L.marge.querySelector(".m-libre").onclick = function () { priseLibre(L); };
@@ -319,7 +385,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
       });
       if (b.apres) { var a = document.createElement("div"); a.className = "apres"; a.textContent = b.apres; div.appendChild(a); }
       texte.appendChild(div);
-      var o = document.createElement("option"); o.value = ib; o.textContent = b.id + (b.optionnel ? " (optionnel)" : "") + " · " + b.titre.slice(0, 60);
+      var o = document.createElement("option"); o.value = ib; o.textContent = b.id + (b.optionnel ? " (optionnel)" : "") + (b.variante_de ? " ↳ variante de " + b.variante_de : "") + " · " + b.titre.slice(0, 60);
       // les blocs groupés par acte (« ## Acte 1 : … » du texte de lecture ; le test de micro a son groupe)
       if (!choix.lastElementChild || choix.lastElementChild.dataset.acte !== (b.acte || "")) {
         var og = document.createElement("optgroup"); og.label = b.acte || "Blocs"; og.dataset.acte = b.acte || ""; choix.appendChild(og);
@@ -327,6 +393,79 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
       choix.lastElementChild.appendChild(o);
     });
     indexer();
+    marquerVariantes();
+  }
+  // ---- Tête de bloc : identifiant, bandeau de variante, intention en une ligne, consigne complète et repère repliés ----
+  function premierePhrase(t) {
+    var m = String(t).match(/^.*?[.!?…](?=\s+[«A-ZÀ-ÖØ-Þ≈(]|\s*$)/);
+    var p = (m ? m[0] : String(t)).trim();
+    return p.charAt(0).toUpperCase() + p.slice(1);
+  }
+  function teteDeBloc(b) {
+    var h = "";
+    if (b.variante_de) {
+      var ici = blocs.some(function (x) { return x.id === b.variante_de; });
+      h += '<span class="bandeau variante">VARIANTE de ' + echapper(b.variante_de) + "<span>" +
+           (ici ? "surligné = ce qui change" : "(bloc d'une autre séance)") + "</span></span>";
+    } else if (b.variantes && b.variantes.length) {
+      h += '<span class="bandeau principal">version principale · variante plus bas : ' + echapper(b.variantes.join(", ")) + "</span>";
+    }
+    h = '<div class="bt-id">' + h + "<b>" + echapper(b.id) + "</b>" + (b.optionnel ? '<span class="optionnel">optionnel</span>' : "") +
+         '<span class="bt-titre">' + echapper(b.titre) + "</span></div>";
+    if (b.intention) h += '<span class="intention-courte">' + echapper(premierePhrase(b.intention)) + "</span>";
+    var puces = [], ne = 0, nn = 0, deb = (b.intention || "").match(/≈\s*(\d{2,3})/);
+    b.lignes.forEach(function (x) { if (RE_ELAN.test(x)) ne++; else nn++; });
+    if (deb) puces.push('<span class="puce" title="Débit visé, en mots par minute">débit ≈ ' + deb[1] + "</span>");
+    if (ne && !nn) puces.push('<span class="puce elan">rien de neuf : tout est déjà dans la vidéo</span>');
+    else if (ne) {
+      puces.push('<span class="puce neuve">' + nn + " ligne" + (nn > 1 ? "s" : "") + " neuve" + (nn > 1 ? "s" : "") + " (barre ambre)</span>");
+      puces.push('<span class="puce elan">' + ne + " d'élan (grises) : relues pour le ton</span>");
+    }
+    var reste = (b.intention || "").slice(premierePhrase(b.intention || "").length).trim();
+    if (reste || b.repere) puces.push("<details><summary>▸ consigne complète · repère (montage)</summary>" +
+      (reste ? "<p>" + echapper(reste) + "</p>" : "") + (b.repere ? "<p><b style=\"font:inherit;color:#b9b3a8\">Repère :</b> " + echapper(b.repere.replace(/`/g, "")) + "</p>" : "") + "</details>");
+    if (puces.length) h += '<div class="puces">' + puces.join("") + "</div>";
+    return h;
+  }
+  function infoOriginal(og) {
+    var q = { exacte: "", suite: "lignes enchaînées", coupee: "coupée dans une ligne plus longue", contenue: "dans une ligne plus longue (jouée entière)",
+              proche: "texte un peu différent", approchee: "phrase réécrite depuis : le ton seulement", seance: "prise d'aujourd'hui" }[og.mode] || "";
+    return (og.date ? og.date.split("-").reverse().slice(0, 2).join("/") : "") + (q ? " · " + q : "");
+  }
+  // ---- Variantes : chaque ligne d'une variante est comparée à la ligne la plus proche du bloc principal, mot à mot (plus
+  // longue sous-suite commune). Les mots de la variante qui n'y sont pas sont surlignés ; au-dessus, la ligne du principal,
+  // avec ses mots qui disparaissent barrés. Une ligne identique le dit. Recalculé après une réécriture (✎).
+  function motsAffiches(L) {
+    return [].slice.call(L.p.querySelectorAll(".mot")).map(function (el) { return { el: el, k: normaliser(chiffresEnMots(el.textContent)) }; })
+      .filter(function (x) { return x.k; });
+  }
+  function sousSuite(a, b) {   // indices communs (plus longue sous-suite commune) de deux listes de clés
+    var n = a.length, m = b.length, T = [], i, j;
+    for (i = 0; i <= n; i++) T.push(new Array(m + 1).fill(0));
+    for (i = n - 1; i >= 0; i--) for (j = m - 1; j >= 0; j--) T[i][j] = a[i] === b[j] ? T[i + 1][j + 1] + 1 : Math.max(T[i + 1][j], T[i][j + 1]);
+    var ia = {}, ib = {}; i = 0; j = 0;
+    while (i < n && j < m) { if (a[i] === b[j]) { ia[i] = 1; ib[j] = 1; i++; j++; } else if (T[i + 1][j] >= T[i][j + 1]) i++; else j++; }
+    return { a: ia, b: ib, n: T[0][0] };
+  }
+  function marquerVariantes() {
+    lignes.forEach(function (L) {
+      var b = blocs[L.ib]; L.diff.hidden = true; L.diff.innerHTML = "";
+      L.p.querySelectorAll(".mot.change").forEach(function (el) { el.classList.remove("change"); });
+      if (!b.variante_de) return;
+      var princ = lignes.filter(function (M) { return M.id === b.variante_de; });
+      if (!princ.length) return;
+      var mv = motsAffiches(L), kv = mv.map(function (x) { return x.k; }), best = null;
+      princ.forEach(function (M) {
+        var mp = motsAffiches(M), r = sousSuite(kv, mp.map(function (x) { return x.k; })), sc = 2 * r.n / (kv.length + mp.length || 1);
+        if (!best || sc > best.sc) best = { M: M, mp: mp, r: r, sc: sc };
+      });
+      if (!best || best.sc < 0.4) { L.diff.hidden = false; L.diff.innerHTML = "ligne propre à la variante"; return; }
+      var ref = b.variante_de + " l" + (best.M.num < 10 ? "0" : "") + best.M.num;
+      if (best.r.n === kv.length && kv.length === best.mp.length) { L.diff.hidden = false; L.diff.innerHTML = '<span class="ident">= ' + echapper(ref) + ", sans changement</span>"; return; }
+      mv.forEach(function (x, i) { if (!best.r.a[i]) x.el.classList.add("change"); });
+      L.diff.hidden = false;
+      L.diff.innerHTML = echapper(ref) + " disait : " + best.mp.map(function (x, j) { return best.r.b[j] ? echapper(x.el.textContent) : "<s>" + echapper(x.el.textContent) + "</s>"; }).join(" ");
+    });
   }
   function remplirLigne(L) {
     var p = L.p; p.innerHTML = ""; L.mots = [];
@@ -335,14 +474,27 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     var seg = 0, coupure = false;
     L.texte.split(RE_MORCEAUX).forEach(function (m) {
       if (!m) return;
-      if (m === "‖") { coupure = true; p.insertAdjacentHTML("beforeend", '<span class="marque">‖</span>'); return; }
+      if (m === "‖") { coupure = true; p.insertAdjacentHTML("beforeend", '<span class="marque" title="blanc net"></span>'); return; }
       if (/^\s\/\s$/.test(m)) { p.insertAdjacentHTML("beforeend", ' <span class="souffle">/</span> '); return; }
-      if (/^\*\(.*\)\*$/.test(m)) { p.insertAdjacentHTML("beforeend", '<span class="note">' + echapper(m.slice(2, -2)) + "</span>"); return; }
+      if (/^\*\(élan\)\*$/.test(m)) return;   // dit par le badge au-dessus de la ligne
+      if (/^\*\(.*\)\*$/.test(m)) {
+        var sec = m.slice(2, -2).match(/^\s*(\d+(?:[,.]\d+)?)\s*s\s*$/);
+        if (sec) {   // un blanc compté : une case par seconde
+          var v = parseFloat(sec[1].replace(",", ".")), cases = "";
+          for (var c = 1; c <= Math.floor(v + 1e-6); c++) cases += "<i></i>";
+          if (v - Math.floor(v) >= 0.25) cases += '<i class="demi"></i>';
+          p.insertAdjacentHTML("beforeend", '<span class="jauge" title="blanc de ' + echapper(sec[1]) + ' s">' + cases + "<em>" + echapper(sec[1]) + " s</em></span>");
+          return;
+        }
+        p.insertAdjacentHTML("beforeend", '<span class="note">' + echapper(m.slice(2, -2)) + "</span>"); return;
+      }
       if (/^\*[^*].*\*$/.test(m) && !/^\*\*/.test(m)) { p.insertAdjacentHTML("beforeend", '<span class="note">' + echapper(m.slice(1, -1)) + "</span>"); return; }
       var fort = /^\*\*.*\*\*$/.test(m); var brut = fort ? m.slice(2, -2) : m;
-      fusionnerNombres(brut.split(/(\s+)/)).forEach(function (w) {
+      var toks = fusionnerNombres(brut.split(/(\s+)/));
+      toks.forEach(function (w, it) {
         if (!w) return;
-        if (/^\s+$/.test(w)) { p.appendChild(document.createTextNode(" ")); return; }
+        // espace insécable devant ? ! : ; » et après « : la ponctuation ne passe jamais seule à la ligne
+        if (/^\s+$/.test(w)) { p.appendChild(document.createTextNode(/^[?!:;»]/.test(toks[it + 1] || "") || /«$/.test(toks[it - 1] || "") ? " " : " ")); return; }
         var span = document.createElement("span"); span.className = "mot" + (fort ? " fort" : ""); span.textContent = w;
         var pieces = decouperMots(w), al = aliasDe(w);
         if (pieces.length && coupure) { seg++; coupure = false; }
@@ -1257,6 +1409,36 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
          (m === 2 ? (pm && pm.micro2 ? " : " + nomMicro(pm.micro2) + " (décalage " + fr(pm.decalage_ms, 1) + " ms, corrélation " + fr(pm.correlation, 2) + ")" : "")
                   : (pm && pm.micro ? " · micro : " + nomMicro(pm.micro) : "")));
   }
+  // ▶ original (O) : la prise montée d'origine d'une ligne d'élan (/original, séances passées), sans rien enregistrer.
+  // Une suite de lignes s'enchaîne. Pendant l'écoute du micro, le passage est exclu des prises comme une réécoute (▶).
+  var lecteurOrig = new Audio(), orig = null;
+  function finOriginal() {
+    if (orig && orig.L.badge) { var bt = orig.L.badge.querySelector(".b-original"); bt.classList.remove("joue"); bt.textContent = "▶ original"; }
+    if (rec && rec.lecture && lecteur.paused) { rec.lecture = false; rec.borne = rec.n; }
+    orig = null;
+  }
+  lecteurOrig.addEventListener("ended", function () {
+    if (orig && orig.i + 1 < orig.ids.length) { orig.i++; lecteurOrig.src = "/original?id=" + orig.ids[orig.i]; lecteurOrig.play().catch(finOriginal); return; }
+    finOriginal();
+  });
+  lecteurOrig.addEventListener("error", function () { if (orig) dire("Original illisible : recharge la page (F5).", true); finOriginal(); });
+  function jouerOriginal(L) {
+    if (!L) return;
+    if (!L.elan) { dire("▶ original : seulement sur une ligne d'élan (grise, « déjà dans la vidéo »)."); return; }
+    if (!L.original) { dire("Pas d'original trouvé pour " + L.id + ", ligne " + L.num + "."); return; }
+    if (orig && orig.L === L && !lecteurOrig.paused) { lecteurOrig.pause(); finOriginal(); dire("Original arrêté."); return; }
+    if (!lecteurOrig.paused) { lecteurOrig.pause(); finOriginal(); }
+    if (!lecteur.paused) lecteur.pause();
+    if (rec) { rec.lecture = true; rec.file.forEach(function (c) { c.limite = Math.max(c.V + MARGE_FIN * rec.sr, Math.min(c.limite, rec.n)); }); }
+    orig = { L: L, ids: L.original.ids, i: 0 };
+    var bt = L.badge.querySelector(".b-original"); bt.classList.add("joue"); bt.textContent = "■ stop";
+    lecteurOrig.src = "/original?id=" + orig.ids[0];
+    lecteurOrig.play().catch(function (e) { finOriginal(); dire("Lecture impossible : " + e.message, true); });
+    dire("▶ Original de " + L.id + ", ligne " + L.num + " : " + L.original.source + (L.original.date ? " (" + L.original.date + ")" : "") +
+         (L.original.mode !== "exacte" ? " · " + infoOriginal(L.original).replace(/^[^·]*·\s*/, "") : ""));
+  }
+  DEBUG.original = function (bloc, num) { var L = lignes.filter(function (M) { return M.id === bloc && M.num === num; })[0]; jouerOriginal(L); return L && L.original; };
+  DEBUG.origineEnCours = function () { return orig ? { ligne: orig.L.id + "/" + orig.L.num, src: lecteurOrig.src, i: orig.i } : null; };
   function choisir(L, k) {
     return requete("POST", "/choisir?bloc=" + encodeURIComponent(L.id) + "&ligne=" + L.num + "&prise=" + (k || 0)).then(function (j) {
       L.choisie = j.choisie; majLigne(L); dire("★ " + L.id + ", ligne " + L.num + " : " + (j.choisie ? "prise p" + j.choisie + " choisie." : "la dernière prise sert par défaut."));
@@ -1648,7 +1830,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   function appliquerTexte(L, t, modif) {
     var dedans = ligneCourante() === L;
     var gardeMot = !dedans && mots[pos] ? mots[pos] : null;
-    L.texte = t; L.modif = modif; remplirLigne(L); indexer(); majLigne(L);
+    L.texte = t; L.modif = modif; remplirLigne(L); indexer(); marquerVariantes(); majLigne(L);
     if (session && session.reco && GRAMMAIRE) attacherReco(session);   // la grammaire suit le nouveau texte
     if (dedans) pos = corriger(L.premierReel >= 0 ? L.premierReel : L.premier);
     else if (gardeMot) pos = gardeMot.i;
@@ -2146,7 +2328,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
           else if (m.texte !== L.origine) conflits.push(b + " ligne " + n);
         });
       });
-      if (aRefaire) indexer();
+      if (aRefaire) { indexer(); marquerVariantes(); }
       appliquerQualite(j);
       Object.keys(j.blocs || {}).forEach(function (b) {
         var jb = j.blocs[b];
@@ -2243,6 +2425,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
     else if (k === "PageUp") { e.preventDefault(); e.shiftKey ? acteSuivant(-1) : blocSuivant(-1); }
     else if (k === "Backspace") { e.preventDefault(); var av = ligneAvant(); if (av) { e.shiftKey ? priseLibre(av) : refaire(av); } }
     else if (k === "p" || k === "P") { jouer(ligneP()); }
+    else if (k === "o" || k === "O") { jouerOriginal(ligneCourante()); }
     else if (k === "r" || k === "R") { refaire(ligneCourante()); }
     else if (k === "l" || k === "L") { priseLibre(ligneCourante()); }
     else if (k === "c" || k === "C") { changerPrise(ligneP()); }
