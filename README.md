@@ -1,6 +1,8 @@
-# Prompteur du studio
+# Voiceover Prompter
 
-Un prompteur qui **suit la voix** et **enregistre la voix off phrase par phrase**, pour enregistrer soi‑même sans logiciel de montage. Tout tourne en local : la reconnaissance vocale (Vosk, modèle français léger) ne sort pas du PC.
+**EN.** A local teleprompter that **follows your voice** and **records your voiceover line by line**, so you can record narration yourself without an editing tool. Speech recognition runs offline (Vosk, small French model) and never leaves your PC. Documentation is in French for now; contributions, translations and forks are welcome. License: MIT.
+
+**FR.** Un prompteur qui **suit la voix** et **enregistre la voix off phrase par phrase**, pour enregistrer soi‑même sans logiciel de montage. Tout tourne en local : la reconnaissance vocale (Vosk, modèle français léger) ne sort pas du PC.
 
 ## Lancer
 ```
