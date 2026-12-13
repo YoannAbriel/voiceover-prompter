@@ -13,6 +13,24 @@ Le script démarre `serveur.py` sur **127.0.0.1:8778** dans une fenêtre réduit
 - `-Lecture` : ce texte, avec son dossier de prises (et il devient le texte retenu) ; `-Racine` impose un autre dossier de prises. `-Racine` seule : les actes 0 et 1, dans ce dossier (comme avant).
 - Si un serveur tourne déjà, `-Lecture` et `-Racine` sont ignorés : choisir le texte dans la page.
 
+### Séance limitée à un film
+
+Le fichier facultatif `seance.json` à côté de `prompteur.html` reste local et hors git. Copier le profil du film à cet emplacement, puis ouvrir le lanceur sans argument. Exemple de profil en UTF-8 pour deux textes déjà présents dans le studio.
+
+```json
+{
+  "titre": "Mon film",
+  "lecture": "videos/mon-film/script/lecture_corps.md",
+  "reprises": [
+    {"titre": "Ouvertures", "lecture": "videos/mon-film/script/lecture_ouvertures.md"}
+  ]
+}
+```
+
+À chaque ouverture de la page standard, « À enregistrer » reprend la première ligne sans prise sur ce poste. Les lignes déjà enregistrées et les blocs complets disparaissent à la prochaine ouverture. Les numéros de ligne du fichier initial restent en vigueur, pauses comprises. « Reprises du film » réaffiche le corps entier avec ses prises et les éventuels contrôles à revoir. Les autres textes du profil ont chacun une entrée séparée. Le menu ⋯ permet de changer de bloc.
+
+Le serveur partage un seul texte entre les onglets. Garder une seule fenêtre de prise. Arrêter l’écoute et attendre les coches avant de changer de texte ou de recharger. Le profil filtre la page, sans restreindre l’API du studio. Pour retrouver le catalogue complet, ouvrir `/prompteur.html?libre=1` ou retirer le profil local. Les arguments explicites du lanceur PowerShell ouvrent aussi le catalogue complet.
+
 ### Un dossier de prises par texte
 | Texte de lecture (`videos/<vidéo>/script/`) | Dossier des prises (`videos/<vidéo>/`) |
 |---|---|

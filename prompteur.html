@@ -192,6 +192,11 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
 #aide[hidden] { display: none; }
 #aide kbd { font-family: Consolas, monospace; color: var(--fg); border: 1px solid #444; border-radius: 3px; padding: 0 4px; }
 @media (prefers-reduced-motion: reduce) { #texte { transition: none; } }
+body.seance #menu-plus #choix-bloc {max-width:100%;width:100%}
+body.seance #barre #choix-texte {max-width:36vw;color:var(--accent);font-weight:600}
+body.seance #texte .bloc {padding-top:0}
+body.seance .acte-tete,body.seance .bloc-tete,body.seance .apres,body.seance #menu-plus .archives {display:none}
+body.seance #progres {font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body>
@@ -237,11 +242,54 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
 <script src="lib/vosk.js"></script>
 <script src="texte.js"></script>
 <script>
-(function () {
+(async function () {
   "use strict";
   var DATA = window.PROMPTEUR || { blocs: [] };
   var blocs = DATA.blocs;
   var PARAMS = new URLSearchParams(location.search);
+  // Le profil local est facultatif. Ne jamais afficher brièvement le dernier texte du serveur.
+  var seance = null, vue = PARAMS.get("reprise") || "", aPoser = false, etatInitial;
+  if (location.protocol !== "file:" && !PARAMS.has("libre")) {
+    var profil = await fetch("seance.json", {cache:"no-store"});
+    if (profil.status !== 404) {
+      if (!profil.ok) throw Error("Profil de séance indisponible");
+      seance = await profil.json();
+      if (!seance.lecture || !seance.titre) throw Error("Profil de séance incomplet");
+      document.body.classList.add("seance");
+      document.title = seance.titre;
+      var vues = [{titre:"À enregistrer", lecture:seance.lecture},
+                  {titre:"Reprises du film", lecture:seance.lecture}].concat(seance.reprises || []);
+      var cible = vues[Number(vue)] || vues[0];
+      aPoser = cible === vues[0];
+      if (DATA.lecture !== cible.lecture) {
+        // Un seul texte à la fois sur le serveur. Garder les autres onglets en enregistrement intacts.
+        if (typeof BroadcastChannel !== "undefined") {
+          var sonde = new BroadcastChannel("prompteur-seance"), occupe = false;
+          sonde.onmessage = function (e) { if (e.data === "occupe") occupe = true; };
+          sonde.postMessage("sonde");
+          await new Promise(function (ok) { setTimeout(ok, 150); });
+          sonde.close();
+          if (occupe) throw Error("Une prise est en cours dans un autre onglet. Attends sa fin puis recharge.");
+        }
+        var ouvert = await requete("POST", "/texte?lecture=" + encodeURIComponent(cible.lecture));
+        if (ouvert.lecture !== cible.lecture) throw Error("Texte de la séance introuvable");
+        location.reload();
+        return;
+      }
+      etatInitial = await requete("GET", "/prises");
+      if (etatInitial.lecture !== DATA.lecture) throw Error("Le texte a changé dans un autre onglet. Recharge la page.");
+      // Masquer avant la construction, sans compacter les numéros de ligne (pauses comprises).
+      if (aPoser) blocs = blocs.map(function (b) {
+        var deja = (etatInitial.blocs[b.id] || {}).lignes || {};
+        var parole = false, reste = b.lignes.map(function (t, i) {
+          if (/^\s*\*\([^)]+\)\*\s*$/.test(t)) return parole ? t : null;
+          parole = !(deja[i+1] && deja[i+1].prises.length);
+          return parole ? t : null;
+        });
+        return Object.assign({}, b, {lignes:reste});
+      }).filter(function (b) { return b.lignes.some(Boolean); });
+    }
+  }
   var $ = function (id) { return document.getElementById(id); };
   var texte = $("texte"), scene = $("scene"), choix = $("choix-bloc"), choixMicro = $("choix-micro"), choixMicro2 = $("choix-micro2");
   var msg = $("msg"), voyant = $("voyant"), fichierEl = $("fichier"), alerte = $("alerte"), entendu = $("entendu"), progresEl = $("progres");
@@ -341,6 +389,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
       }
       div.appendChild(tete);
       b.lignes.forEach(function (t, il) {
+        if (t === null) return;
         var L = { ib: ib, id: b.id, num: il + 1, origine: t, texte: t, modif: null, optionnel: !!b.optionnel,
                   prises: [], choisie: null, attente: 0, echecs: [], lecture: null, mots: [] };
         L.el = document.createElement("div"); L.el.className = "lig";
@@ -590,9 +639,14 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   function majProgression() {
     var b = blocs[courantBloc]; if (!b) return;
     var n = 0, f = 0;
-    lignes.forEach(function (L) { if (L.ib === courantBloc && !L.muette) { n++; if (L.prises.length) f++; } });
+    lignes.forEach(function (L) { if ((seance || L.ib === courantBloc) && !L.muette) { n++; if (L.prises.length) f++; } });
     var h = f + "/" + n + " lignes";   // (le bloc est dans sa liste, à gauche)
-    if (qualiteVue) {
+    if (aPoser) h = (n-f) + (n-f === 1 ? " phrase à enregistrer" : " phrases à enregistrer");
+    if (seance && qualiteVue) {
+      var q = compteSignalees(null);
+      if (q.refaire || q.ecouter) h += " · " + q.refaire + " à refaire · " + q.ecouter + " à écouter";
+    }
+    if (!seance && qualiteVue) {
       var cb = compteSignalees(courantBloc), ct = compteSignalees(null);
       h += ' · ⚑\uFE0E <span class="q-refaire">' + cb.refaire + '</span> à refaire, <span class="q-ecouter">' + cb.ecouter + "</span> à écouter" +
            ' · en tout <span class="q-refaire">' + ct.refaire + '</span> / <span class="q-ecouter">' + ct.ecouter + "</span>";
@@ -1385,6 +1439,10 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   }
   function renvoyer(L) { var e = L.echecs.splice(0); majLigne(L); e.forEach(function (p) { envoyerPrise(L, p.x, p.sr, p.info); }); }
   function verifierBlocComplet(L) {
+    if (seance) {
+      if (lignes.every(function (M) {return M.muette || M.prises.length;})) dire("Toutes les phrases ont une prise.");
+      return;
+    }
     var reste = lignes.filter(function (M) { return M.ib === L.ib && !M.muette && !M.prises.length; });
     if (!reste.length) dire("Bloc " + L.id + " complet : toutes ses lignes ont une prise. « Assembler le bloc » (A) pour le fichier du bloc.");
   }
@@ -2267,6 +2325,8 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   // ---- Texte de lecture : la liste « Texte » fait ouvrir au serveur un autre texte et son dossier de prises, puis la page se recharge ----
   var choixTexte = $("choix-texte");
   function chargerTextes() {
+    if (seance) return Promise.resolve(vues);
+
     return requete("GET", "/textes").then(function (j) {
       var ts = j.textes || [], videos = {};
       ts.forEach(function (t) { videos[t.video] = 1; });
@@ -2314,9 +2374,41 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   };
   choixTexte.onchange = function () { choixTexte.blur(); changerTexte(choixTexte.value); };
 
+  if (seance) {
+    $("montrer-faits").closest("label").classList.add("archives");
+    $("menu-plus").prepend(choix);
+    choixTexte.replaceChildren();
+    vues.forEach(function (v, i) {
+      choixTexte.add(new Option(seance.titre + " · " + v.titre, String(i), false, v === cible));
+    });
+    choixTexte.hidden = false;
+    choixTexte.onchange = function () {
+      var i = Number(choixTexte.value), occ = occupePourChanger();
+      choixTexte.blur();
+      choixTexte.value = String(vues.indexOf(cible));
+      if (occ) { dire(occ, true); return; }
+      var u = new URL(location.href);
+      if (i) u.searchParams.set("reprise", i); else u.searchParams.delete("reprise");
+      location.replace(u);
+    };
+    if (typeof BroadcastChannel !== "undefined") {
+      var canal = new BroadcastChannel("prompteur-seance");
+      canal.onmessage = function (e) {
+        if (e.data === "sonde" && occupePourChanger()) canal.postMessage("occupe");
+      };
+    }
+    if (!blocs.length) {
+      $("barre").replaceChildren(choixTexte);
+      $("scene").replaceChildren();
+      $("aide").hidden = true;
+      dire("Toutes les phrases ont une prise. Les reprises restent accessibles dans la liste.");
+      return;
+    }
+  }
+
   // ---- Serveur : état des prises et réécritures ----
   function chargerServeur() {
-    return requete("GET", "/prises").then(function (j) {
+    return (etatInitial ? Promise.resolve(etatInitial) : requete("GET", "/prises")).then(function (j) {
       serveur.ok = true; serveur.racine = j.racine || "";
       if (j.lecture && DATA.lecture && j.lecture !== DATA.lecture) dire("Le serveur a ouvert un autre texte (" + j.lecture + ") : recharge la page (F5).", true);
       var parId = {}; lignes.forEach(function (L) { parId[L.id + "/" + L.num] = L; });
@@ -2534,7 +2626,15 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
   if (!blocs.length) dire("Aucun texte : lance d'abord prepare.py.", true);
   if (location.protocol === "file:") dire("Ouvre plutôt la page par http://127.0.0.1:8778/prompteur.html (lancer_prompteur.ps1) : le micro et l'enregistrement en ont besoin.", false);
   else DEBUG.charge = chargerServeur().then(chargerTextes);
-})();
+})().catch(function (e) {
+  document.body.replaceChildren();
+  var avis = document.createElement("p");
+  avis.textContent = e.message;
+  var bouton = document.createElement("button");
+  bouton.textContent = "Réessayer";
+  bouton.onclick = function () { location.reload(); };
+  document.body.append(avis, bouton);
+});
 </script>
 </body>
 </html>

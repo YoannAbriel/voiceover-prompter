@@ -6,3 +6,7 @@ __pycache__/
 *.pyc
 *.wav
 dernier_texte.json
+
+# Profil de séance local
+seance.json
+ouvertures.html
