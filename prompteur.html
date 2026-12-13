@@ -94,6 +94,11 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
 .marque { display: inline-block; width: .11em; min-width: 4px; height: .95em; background: var(--pause); border-radius: 2px; margin: 0 .32em; vertical-align: -.12em; }
 .souffle { color: var(--bleu); margin: 0 .12em; opacity: .75; }
 .note { color: var(--bleu); font-size: .5em; font-style: italic; margin: 0 .2em; white-space: nowrap; }
+body.seance .ligne > .note:first-child {
+  display: block; margin: 0; text-align: left; white-space: normal; overflow-wrap: anywhere;
+  font-size: .46em; line-height: 1.2;
+}
+body.seance .lig:not(.faite) .ligne > .note:first-child { color: #8fb0e6; }
 .jauge { display: inline-flex; gap: .08em; align-items: center; vertical-align: .05em; margin: 0 .3em; white-space: nowrap; }
 .jauge i { display: inline-block; height: .34em; width: .5em; border-radius: .08em; background: #5b7fb8; }
 .jauge i.demi { width: .25em; }
