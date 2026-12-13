@@ -192,8 +192,9 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
 #aide[hidden] { display: none; }
 #aide kbd { font-family: Consolas, monospace; color: var(--fg); border: 1px solid #444; border-radius: 3px; padding: 0 4px; }
 @media (prefers-reduced-motion: reduce) { #texte { transition: none; } }
+body.seance #barre > #choix-bloc {width:clamp(230px,23vw,360px);max-width:45vw;color:var(--accent);font-weight:600}
 body.seance #menu-plus #choix-bloc {max-width:100%;width:100%}
-body.seance #barre #choix-texte {max-width:36vw;color:var(--accent);font-weight:600}
+body.seance #barre #titre-seance, body.seance #barre #choix-texte {max-width:36vw;color:var(--accent);font-weight:600}
 body.seance #texte .bloc {padding-top:0}
 body.seance .acte-tete,body.seance .bloc-tete,body.seance .apres,body.seance #menu-plus .archives {display:none}
 body.seance #progres {font-variant-numeric:tabular-nums}
@@ -248,7 +249,8 @@ body.seance #progres {font-variant-numeric:tabular-nums}
   var blocs = DATA.blocs;
   var PARAMS = new URLSearchParams(location.search);
   // Le profil local est facultatif. Ne jamais afficher brièvement le dernier texte du serveur.
-  var seance = null, vue = PARAMS.get("reprise") || "", aPoser = false, etatInitial;
+  var qualite = {};
+  var unique = false, seance = null, vue = PARAMS.get("reprise") || "", aPoser = false, etatInitial;
   if (location.protocol !== "file:" && !PARAMS.has("libre")) {
     var profil = await fetch("seance.json", {cache:"no-store"});
     if (profil.status !== 404) {
@@ -257,7 +259,8 @@ body.seance #progres {font-variant-numeric:tabular-nums}
       if (!seance.lecture || !seance.titre) throw Error("Profil de séance incomplet");
       document.body.classList.add("seance");
       document.title = seance.titre;
-      var vues = [{titre:"À enregistrer", lecture:seance.lecture},
+      unique = seance.unique === true;
+      var vues = unique ? [seance] : [{titre:"À enregistrer", lecture:seance.lecture},
                   {titre:"Reprises du film", lecture:seance.lecture}].concat(seance.reprises || []);
       var cible = vues[Number(vue)] || vues[0];
       aPoser = cible === vues[0];
@@ -277,13 +280,26 @@ body.seance #progres {font-variant-numeric:tabular-nums}
         return;
       }
       etatInitial = await requete("GET", "/prises");
+      // Une analyse en cours peut encore signaler une ligne qui serait masquée.
+      for (var essai = 0; unique && etatInitial.lecture === DATA.lecture &&
+           etatInitial.analyse && etatInitial.analyse.en_cours; essai++) {
+        if (essai >= 40) throw Error("Contrôle des prises toujours en cours. Réessaie dans un instant.");
+        document.getElementById("msg").textContent = "Contrôle des dernières prises…";
+        await new Promise(function (ok) { setTimeout(ok, 1000); });
+        etatInitial = await requete("GET", "/prises");
+        document.getElementById("msg").textContent = "prêt";
+      }
       if (etatInitial.lecture !== DATA.lecture) throw Error("Le texte a changé dans un autre onglet. Recharge la page.");
+      qualite = (etatInitial.qualite && etatInitial.qualite.blocs) || {};
       // Masquer avant la construction, sans compacter les numéros de ligne (pauses comprises).
       if (aPoser) blocs = blocs.map(function (b) {
         var deja = (etatInitial.blocs[b.id] || {}).lignes || {};
         var parole = false, reste = b.lignes.map(function (t, i) {
           if (/^\s*\*\([^)]+\)\*\s*$/.test(t)) return parole ? t : null;
-          parole = !(deja[i+1] && deja[i+1].prises.length);
+          var ligne = deja[i+1];
+          parole = !ligne || !ligne.prises.length || (unique && !!signalee({
+            id:b.id, num:i+1, prises:ligne.prises, choisie:ligne.choisie
+          }));
           return parole ? t : null;
         });
         return Object.assign({}, b, {lignes:reste});
@@ -322,7 +338,7 @@ body.seance #progres {font-variant-numeric:tabular-nums}
   var lignes = [], mots = [], pos = 0, courantBloc = 0;
   var serveur = { ok: false, racine: "" };
   // Contrôle de qualité (qualite.json, renvoyé par /prises) : bloc → lignes → n° → prises → k → {niveau, raisons, ignoree}
-  var qualite = {}, qualiteVue = false, analyse = { active: false, attente: [] }, attenteServeur = {};
+  var qualiteVue = false, analyse = { active: false, attente: [] }, attenteServeur = {};
   var modeRefaire = null, libre = null;
   var DEBUG = window.PROMPTEUR_DEBUG = { coupes: [], prises: [], erreurs: [] };
   function dire(t, erreur) { alerte.textContent = t; alerte.className = erreur ? "erreur" : ""; }
@@ -587,7 +603,7 @@ body.seance #progres {font-variant-numeric:tabular-nums}
   function ligneCourante() { return pos < mots.length ? mots[pos].L : (mots.length ? mots[mots.length - 1].L : null); }
   function nomPrise(L, k) { return L.id + "_l" + (L.num < 10 ? "0" : "") + L.num + "_p" + k + ".wav"; }
   function prochainK(L) { var k = 0; L.prises.forEach(function (p) { k = Math.max(k, p.k); }); return k + 1; }
-  function faite(L) { return L.prises.length > 0 || L.lecture.validee; }
+  function faite(L) { return unique && signalee(L) ? false : L.prises.length > 0 || L.lecture.validee; }
 
   // Un jeton sans mot (« : », « » », « — », « ? », « … ») n'est jamais la position : on passe au mot suivant.
   function corriger(i) { i = Math.max(0, i); while (i < mots.length && !mots[i].n) i++; return i; }
@@ -642,9 +658,15 @@ body.seance #progres {font-variant-numeric:tabular-nums}
     lignes.forEach(function (L) { if ((seance || L.ib === courantBloc) && !L.muette) { n++; if (L.prises.length) f++; } });
     var h = f + "/" + n + " lignes";   // (le bloc est dans sa liste, à gauche)
     if (aPoser) h = (n-f) + (n-f === 1 ? " phrase à enregistrer" : " phrases à enregistrer");
-    if (seance && qualiteVue) {
+    if (seance && (unique || qualiteVue)) {
       var q = compteSignalees(null);
-      if (q.refaire || q.ecouter) h += " · " + q.refaire + " à refaire · " + q.ecouter + " à écouter";
+      if (unique) {
+        var reste = [];
+        if (n > f) reste.push(h);
+        if (q.refaire) reste.push(q.refaire + " à refaire");
+        if (q.ecouter) reste.push(q.ecouter + " à écouter");
+        h = reste.join(" · ") || "Rien à revoir";
+      } else if (q.refaire || q.ecouter) h += " · " + q.refaire + " à refaire · " + q.ecouter + " à écouter";
     }
     if (!seance && qualiteVue) {
       var cb = compteSignalees(courantBloc), ct = compteSignalees(null);
@@ -1424,7 +1446,7 @@ body.seance #progres {font-variant-numeric:tabular-nums}
       L.attente = Math.max(0, L.attente - 1);
       L.prises.push({ k: j.k, duree: j.duree, libre: j.libre, transcription: j.transcription, texte: j.texte, methode: j.methode, micro: j.micro, perte_ms: j.perte_ms, micro2: null });
       if (analyse.active) L.analyseK = j.k;   // le drapeau d'une autre prise disparaît : « analyse… » en attendant
-      DEBUG.prises.push(j); majLigne(L); majFichier();
+      DEBUG.prises.push(j); majLigne(L); majFichier(); majProgression();
       if (info.second) envoyerSecond(L, j.k, x, info.second);
       suivreAnalyse(L, j.k);
       dire("✓ " + L.id + ", ligne " + L.num + " : prise p" + j.k + " enregistrée (" + fr(j.duree, 2) + " s" + (j.libre ? ", libre" : "") + ")." +
@@ -1440,7 +1462,7 @@ body.seance #progres {font-variant-numeric:tabular-nums}
   function renvoyer(L) { var e = L.echecs.splice(0); majLigne(L); e.forEach(function (p) { envoyerPrise(L, p.x, p.sr, p.info); }); }
   function verifierBlocComplet(L) {
     if (seance) {
-      if (lignes.every(function (M) {return M.muette || M.prises.length;})) dire("Toutes les phrases ont une prise.");
+      if (lignes.every(function (M) {return M.muette || (M.prises.length && !(unique && signalee(M)));})) dire("Toutes les phrases ont une prise.");
       return;
     }
     var reste = lignes.filter(function (M) { return M.ib === L.ib && !M.muette && !M.prises.length; });
@@ -1499,7 +1521,7 @@ body.seance #progres {font-variant-numeric:tabular-nums}
   DEBUG.origineEnCours = function () { return orig ? { ligne: orig.L.id + "/" + orig.L.num, src: lecteurOrig.src, i: orig.i } : null; };
   function choisir(L, k) {
     return requete("POST", "/choisir?bloc=" + encodeURIComponent(L.id) + "&ligne=" + L.num + "&prise=" + (k || 0)).then(function (j) {
-      L.choisie = j.choisie; majLigne(L); dire("★ " + L.id + ", ligne " + L.num + " : " + (j.choisie ? "prise p" + j.choisie + " choisie." : "la dernière prise sert par défaut."));
+      L.choisie = j.choisie; majLigne(L); majProgression(); dire("★ " + L.id + ", ligne " + L.num + " : " + (j.choisie ? "prise p" + j.choisie + " choisie." : "la dernière prise sert par défaut."));
     }).catch(function (e) { dire("Choix impossible : " + e.message, true); });
   }
   function changerPrise(L) {
@@ -1723,6 +1745,7 @@ body.seance #progres {font-variant-numeric:tabular-nums}
   function rafraichirQualite() {
     var n = ++relectures;
     return requete("GET", "/prises").then(function (j) {
+      if (j.lecture && DATA.lecture && j.lecture !== DATA.lecture) return;
       if (n < derniereRelecture) return;   // une relecture plus récente est déjà passée
       derniereRelecture = n;
       appliquerQualite(j); lignes.forEach(majLigne); majProgression();
@@ -2376,12 +2399,18 @@ body.seance #progres {font-variant-numeric:tabular-nums}
 
   if (seance) {
     $("montrer-faits").closest("label").classList.add("archives");
-    $("menu-plus").prepend(choix);
+    if (!unique) $("menu-plus").prepend(choix);
     choixTexte.replaceChildren();
     vues.forEach(function (v, i) {
       choixTexte.add(new Option(seance.titre + " · " + v.titre, String(i), false, v === cible));
     });
-    choixTexte.hidden = false;
+    choixTexte.hidden = unique;
+    if (unique) {
+      var titreSeance = document.createElement("span");
+      titreSeance.id = "titre-seance";
+      titreSeance.textContent = seance.titre;
+      choix.title = seance.titre + " · Choisir un bloc";
+    }
     choixTexte.onchange = function () {
       var i = Number(choixTexte.value), occ = occupePourChanger();
       choixTexte.blur();
@@ -2398,10 +2427,13 @@ body.seance #progres {font-variant-numeric:tabular-nums}
       };
     }
     if (!blocs.length) {
-      $("barre").replaceChildren(choixTexte);
+      if (unique) {
+        progresEl.textContent = "Rien à revoir";
+        $("barre").replaceChildren(titreSeance, progresEl);
+      } else $("barre").replaceChildren(choixTexte);
       $("scene").replaceChildren();
       $("aide").hidden = true;
-      dire("Toutes les phrases ont une prise. Les reprises restent accessibles dans la liste.");
+      dire(unique ? "Toutes les phrases ont une prise. Aucun signalement à traiter." : "Toutes les phrases ont une prise. Les reprises restent accessibles dans la liste.");
       return;
     }
   }
@@ -2473,7 +2505,12 @@ body.seance #progres {font-variant-numeric:tabular-nums}
   $("b-miroir").onclick = function () { scene.classList.toggle("miroir"); this.classList.toggle("actif"); afficher(false); };
   $("b-moins").onclick = function () { taille(-6); };
   $("b-plus").onclick = function () { taille(6); };
-  choix.onchange = function () { allerA(premierMotDuBloc(+choix.value), false, true); };
+  choix.onchange = function () {
+    choix.blur();
+    allerA(premierMotDuBloc(+choix.value), false, true);
+    var L = ligneCourante();
+    if (L && !alerte.classList.contains("erreur")) dire("→ " + L.id + ", ligne " + L.num + ".");
+  };
   choixMicro2.onchange = function () {
     memoire("micro2", choixMicro2.value); majMicroNom(); choixMicro2.blur();
     if (ecoute) { arreterReco().then(function () { demarrerReco().catch(function () {}); }); }
