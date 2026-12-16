@@ -226,6 +226,42 @@ body.reperes {--largeur-repere:clamp(185px,21vw,370px)}
 }
 #scene.miroir #repere {left:16px;right:auto;transform:scaleX(-1)}
 @media(max-width:880px){body.reperes #texte{padding-right:12px} #repere{top:auto;bottom:4px;right:4px;width:128px;background:#080808} #repere figcaption{font-size:11px}}
+/* Les repères restent fixes. Seul le soulignement orange suit la voix. */
+#guide-jeu { flex: 1 0 100%; display:flex; gap:8px 22px; align-items:center; flex-wrap:wrap; font-size:15px; color:#c2c8d1 }
+#guide-jeu[hidden],body:not(.jeu) #guide-jeu span,body:not(.jeu) .note-jeu {display:none}
+#guide-jeu button {padding:3px 12px}
+#guide-jeu .edit-jeu {margin-left:auto; color:#a9b2bf; font-size:14px}
+body.jeu .mot[data-jeu=appui], #guide-jeu .appuyer {font-weight:700; color:#83ead4; background:#13342e; border-radius:.08em}
+body.jeu .mot[data-jeu=poser], #guide-jeu .poser {color:#d6bcff; font-style:italic}
+body.jeu .mot[data-jeu=poser]::before {content:"↘"; font:normal .65em system-ui; margin-right:.06em}
+body.jeu .mot.liaison::after {content:"→"; font:normal .55em system-ui; color:#94baff; margin-left:.06em}
+body.jeu .mot[data-jeu],body.jeu .mot.liaison {white-space:nowrap}
+body.jeu .mot[data-jeu].courant {text-decoration-color:var(--accent); text-decoration-thickness:.07em}
+body.jeu .mot[data-jeu].dit:not(.courant),body.jeu .lig.faite:not(.cour) .mot[data-jeu] {background:none; color:var(--said)}
+body.jeu .mot.liaison.dit::after {color:inherit}
+#guide-jeu .lier {color:#94baff}
+#jeu-dialogue {width:min(410px,94vw); background:#16191c; color:var(--fg); border:1px solid #454950; border-radius:12px; padding:20px}
+#jeu-dialogue::backdrop {background:#0009}
+#jeu-dialogue h2 {margin:0 0 16px; font-size:23px; overflow-wrap:anywhere}
+#jeu-dialogue label {display:block; margin:10px 0; cursor:pointer}
+#jeu-dialogue input[type=text] {width:100%; padding:9px; margin-top:5px; font:inherit}
+#jeu-dialogue button {padding:7px 10px; font:inherit; border:1px solid #616572; border-radius:6px; cursor:pointer}
+#jeu-dialogue .valider {background:#83ead4; color:#051713; font-weight:600}
+#jeu-dialogue footer {display:flex; gap:8px; justify-content:flex-end; margin-top:16px}
+#jeu-dialogue small {color:#acc0da}
+/* La marge garde le rythme des répliques à venir, même avant de les lire. */
+.marge .allure {display:none}
+body.jeu .marge .allure {display:block; position:absolute; right:0; top:31px; padding:0; width:auto; height:auto;
+  line-height:1.1; font-size:clamp(13px, calc(var(--taille)*.35), 19px); font-variant-numeric:tabular-nums;
+  border:0; background:none; color:#a8b2c2}
+body.jeu .marge .allure[hidden] {display:none}
+body.jeu .cour .marge .allure {color:#f2efe8; font-weight:600}
+body.jeu .allure[data-rythme="pose"]::before {content:"▸ ";color:#cfb8f4}
+body.jeu .allure[data-rythme="naturel"]::before {content:"▸▸ ";color:#99bfdf}
+body.jeu .allure[data-rythme="vif"]::before {content:"▸▸▸ ";color:#82e3cc}
+body.jeu .mot .tenue::after {content:attr(data-plus)}
+#jeu-dialogue select {font:inherit; margin-left:10px; padding:4px}
+#jeu-dialogue input:invalid {outline:1px solid #ea9a80}
 </style>
 </head>
 <body>
@@ -250,7 +286,34 @@ body.reperes {--largeur-repere:clamp(185px,21vw,370px)}
     </div></span>
   <button id="b-aide" type="button" title="Raccourcis clavier (H)" aria-pressed="false">?</button>
   <span id="etat"><span id="micro-nom" title="Le micro qui enregistre : son nom est noté avec chaque prise">micro : <b>par défaut</b></span><span id="voyant" aria-hidden="true"></span><span id="msg">prêt</span><span id="perdu" class="perdu" hidden></span><span id="progres"></span><span class="fleche">→</span><span id="fichier"></span></span>
+  <div id="guide-jeu" hidden>
+    <button type="button" id="b-jeu" aria-pressed="false" title="Afficher ou masquer les repères de jeu">Jeu</button>
+    <span class="appuyer">Appuie</span><span class="poser">↘ Pose la voix</span>
+    <span class="lier">,→ Enchaîne</span><span>Tiens le sooon</span><span>≈ durée de la ligne</span><span class="edit-jeu">Clic droit sur un mot pour le régler</span>
+  </div>
 </div>
+<dialog id="jeu-dialogue" aria-labelledby="jeu-titre">
+  <form id="jeu-form">
+    <h2 id="jeu-titre"></h2>
+    <label><input type="radio" name="jeu" value="appui"> Appuie · détache un peu le mot</label>
+    <label><input type="radio" name="jeu" value="poser"> ↘ Pose · laisse retomber la voix</label>
+    <label><input type="radio" name="jeu" value=""> Sans accent particulier</label>
+    <label>Étire une lettre, par exemple « wooow »
+      <input type="text" id="jeu-tenue" autocomplete="off" spellcheck="false">
+    </label>
+    <label>Allure de la ligne<select id="jeu-allure">
+      <option value="">Proposée</option><option value="pose">Posé</option>
+      <option value="naturel">Conversation</option><option value="vif">Vif</option>
+    </select></label>
+    <label>Prononciation ou conseil pour cette ligne
+      <input type="text" id="jeu-note" maxlength="80" autocomplete="off" placeholder="Indication muette">
+    </label>
+    <small>Sur ce navigateur uniquement. Le texte à lire et les prises restent intacts.</small>
+    <footer><button type="button" id="jeu-retablir">Rétablir la ligne</button>
+      <button type="button" id="jeu-annuler">Annuler</button>
+      <button class="valider" type="submit">Garder</button></footer>
+  </form>
+</dialog>
 <div id="scene"><div id="ligne-lecture"></div><div id="texte"></div></div>
 <div id="aide">
   <kbd>Espace</kbd> suivre ma voix / pause · <kbd>↓</kbd><kbd>↑</kbd> ligne affichée · <kbd>Maj</kbd>+<kbd>↓</kbd><kbd>↑</kbd> phrase entière · <kbd>PgDn</kbd><kbd>PgUp</kbd> bloc · <kbd>Maj</kbd>+<kbd>PgDn</kbd><kbd>PgUp</kbd> acte · <kbd>molette</kbd> faire défiler (clic sur un mot pour repartir de là)<br>
@@ -572,6 +635,160 @@ body.reperes {--largeur-repere:clamp(185px,21vw,370px)}
       L.diff.innerHTML = echapper(ref) + " disait : " + best.mp.map(function (x, j) { return best.r.b[j] ? echapper(x.el.textContent) : "<s>" + echapper(x.el.textContent) + "</s>"; }).join(" ");
     });
   }
+  // Les consignes se greffent sur les mots affichés après le découpage vocal.
+  // Une modification du texte possède ses propres repères et laisse ceux de l'original intacts.
+  var guideJeu = sections ? cible.jeu || (cible.allure && {}) : null, dialogueJeu = $("jeu-dialogue");
+  var cleGuide = "prompteur.guide." + (seance ? seance.titre : DATA.lecture || "local");
+  function lireLocal(cle) {
+    try { return localStorage.getItem(cle); } catch (_) { return null; }
+  }
+  function montrerJeu(actif) {
+    document.body.classList.toggle("jeu", actif);
+    $("b-jeu").classList.toggle("actif", actif);
+    $("b-jeu").setAttribute("aria-pressed", String(actif));
+  }
+  var choixGuide = lireLocal(cleGuide);
+  $("guide-jeu").hidden = !guideJeu && choixGuide === null;
+  montrerJeu(choixGuide === null ? !!guideJeu : choixGuide === "1");
+  function activerJeu(actif) {
+    $("guide-jeu").hidden = false;
+    montrerJeu(actif);
+    try { localStorage.setItem(cleGuide, actif ? "1" : "0"); } catch (_) {}
+    ajusterScene(); afficher(false);
+  }
+  $("b-jeu").onclick = function () { activerJeu(!document.body.classList.contains("jeu")); };
+  // Chacune des lettres d'origine reste présente, sans changer de place.
+  function racineMot(str) { return str.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ""); }
+  function deplier(original, tenue) {
+    var groupes = function (t) { return t.match(/(.)\1*/gu) || []; };
+    var a = groupes(original), b = groupes(tenue);
+    if (a.length !== b.length || tenue.length > original.length + 6) return null;
+    for (var i = 0; i < a.length; i++) {
+      if (!b[i].startsWith(a[i]) || (b[i] !== a[i] && !/\p{L}/u.test(a[i]))) return null;
+    }
+    return a.map(function (t, j) { return [t, b[j].slice(t.length)]; });
+  }
+  function etirer(m, tenue) {
+    if (!tenue && !m.querySelector(".tenue")) return;
+    var brut = m.textContent, nom = racineMot(brut), debut = brut.indexOf(nom);
+    var lettres = tenue && deplier(nom, tenue);
+    m.textContent = brut;
+    if (!lettres || tenue === nom) return;
+    m.textContent = brut.slice(0, debut);
+    lettres.forEach(function (paire) {
+      m.append(paire[0]);
+      if (!paire[1]) return;
+      var plus = document.createElement("span"); plus.className = "tenue";
+      plus.setAttribute("aria-hidden", "true"); plus.dataset.plus = paire[1]; m.append(plus);
+    });
+    m.append(brut.slice(debut + nom.length));
+  }
+  var debits = {pose:150, naturel:185, vif:225};
+  var libellesJeu = {pose:"Posé", naturel:"Conversation", vif:"Vif"};
+  function preparerJeu(L) {
+    L.p.oncontextmenu = null;
+    var precedent = L.marge.querySelector(".allure");
+    if (precedent) precedent.remove();
+    var jetons = Array.from(L.p.querySelectorAll(".mot")).filter(function (m) { return /[\p{L}\p{N}]/u.test(m.textContent); });
+    if (!jetons.length) return;
+    var cle = "prompteur.jeu." + JSON.stringify([DATA.lecture, L.id, L.num, L.texte]);
+    var perso = {};
+    try { perso = JSON.parse(lireLocal(cle)) || {}; } catch (_) {}
+    var consignes = guideJeu && !L.modif && Array.isArray(guideJeu[L.id]) ? guideJeu[L.id] : [];
+    var base = {}, conseil = "", tenues = {};
+    var profilRythme = sections && cible.allure && cible.allure[L.id];
+    var tempo = !L.modif && profilRythme && profilRythme[L.num - 1];
+    var vitesse = document.createElement("button");
+    vitesse.type = "button"; vitesse.className = "allure";
+    vitesse.title = "Durée indicative de parole, sans pause imposée. Cliquer pour ajuster.";
+    vitesse.onclick = function () { regler(Math.max(0, jetons.findIndex(function (m) { return m.classList.contains("courant"); }))); };
+    L.marge.append(vitesse);
+    consignes.forEach(function (r) {
+      if (r.ligne !== L.num) return;
+      var rang = r.occurrence || 1;
+      jetons.some(function (m, i) {
+        if (racineMot(m.textContent) !== r.mot || --rang) return false;
+        base[i] = r.jeu; tenues[i] = r.tenue;
+        if (r.conseil) conseil = r.conseil;
+        return true;
+      });
+    });
+    var dernier = jetons[jetons.length - 1];
+    if (/,$/.test(dernier.textContent)) dernier.classList.add("liaison");
+    var note = L.p.querySelector(".note:first-child"), origine = note ? note.textContent : "";
+    function appliquer() {
+      var rythme = perso.allure || (tempo && tempo[0]);
+      vitesse.hidden = !debits[rythme];
+      if (!vitesse.hidden) {
+        var duree = tempo ? tempo[1] * debits[tempo[0]] / debits[rythme] : 60 * jetons.length / debits[rythme];
+        vitesse.dataset.rythme = rythme;
+        vitesse.textContent = libellesJeu[rythme] + "  ≈ " + String(Math.max(.5, Math.round(duree * 2) / 2)).replace(".", ",") + " s";
+      }
+      jetons.forEach(function (m, i) {
+        etirer(m, perso["t"+i] === undefined ? tenues[i] : perso["t"+i]);
+        var jeu = perso[i] === undefined ? base[i] : perso[i];
+        if (jeu === "appui" || jeu === "poser") m.dataset.jeu = jeu;
+        else delete m.dataset.jeu;
+      });
+      var ajout = perso.note === undefined ? conseil : perso.note;
+      if (ajout && !note) {
+        note = document.createElement("span"); note.className = "note note-jeu"; L.p.prepend(note);
+      }
+      if (note) {
+        if (!origine && !ajout) { note.remove(); note = null; return; }
+        note.textContent = origine;
+        if (ajout) {
+          var aide = document.createElement("span"); aide.className = "note-jeu";
+          aide.textContent = (origine ? "  ·  " : "") + ajout; note.append(aide);
+        }
+      }
+    }
+    appliquer();
+    function enregistrer() {
+      try {
+        if (Object.keys(perso).length) localStorage.setItem(cle, JSON.stringify(perso));
+        else localStorage.removeItem(cle);
+      } catch (_) { dire("Stockage indisponible. Le réglage vaut pour cette lecture.", true); }
+      dialogueJeu.close(); appliquer(); activerJeu(true);
+    }
+    L.p.oncontextmenu = function (e) {
+      var mot = e.target.closest(".mot"), i = jetons.indexOf(mot);
+      if (i < 0) return;
+      e.preventDefault();
+      regler(i);
+    };
+    function regler(i) {
+      var mot = jetons[i];
+      if (occupePourChanger() || auto || revue) { dire("Passe en pause avant de régler le jeu."); return; }
+      var form = $("jeu-form");
+      var court = racineMot(mot.textContent), saisie = $("jeu-tenue");
+      $("jeu-titre").textContent = "« " + court + " »";
+      saisie.value = (perso["t"+i] === undefined ? tenues[i] : perso["t"+i]) || court;
+      saisie.maxLength = court.length + 6;
+      saisie.oninput = function () {
+        saisie.setCustomValidity(deplier(court, saisie.value || court) ? "" : "Répète simplement une lettre du mot, ou vide le champ.");
+      };
+      saisie.oninput();
+      $("jeu-allure").options[0].textContent = tempo ? libellesJeu[tempo[0]] + " (proposée)" : "Sans repère";
+      $("jeu-allure").value = perso.allure || "";
+      form.querySelectorAll("input[name=jeu]").forEach(function (r) { r.checked = r.value === (mot.dataset.jeu || ""); });
+      $("jeu-note").value = perso.note === undefined ? conseil : perso.note;
+      $("jeu-retablir").onclick = function () { perso = {}; enregistrer(); };
+      $("jeu-annuler").onclick = function () { dialogueJeu.close(); };
+      form.onsubmit = function (ev) {
+        ev.preventDefault();
+        saisie.oninput();
+        if (!saisie.reportValidity()) return;
+        perso["t"+i] = saisie.value || court;
+        perso.allure = $("jeu-allure").value;
+        perso[i] = form.elements.jeu.value;
+        perso.note = $("jeu-note").value.trim();
+        enregistrer();
+      };
+      dialogueJeu.showModal();
+    }
+  }
+
   function remplirLigne(L) {
     var p = L.p; p.innerHTML = ""; L.mots = [];
     // Morceaux de la ligne : un blanc net (‖) ou une fin de phrase (. ? ! : ; …) ouvre le suivant. Le silence ne valide la
@@ -610,6 +827,7 @@ body.reperes {--largeur-repere:clamp(185px,21vw,370px)}
         p.appendChild(span);
       });
     });
+    preparerJeu(L);
     var sansNotes = L.texte.replace(RE_NOTES, " ").trim();
     L.souffle = /inspiration|expiration|respiration|souffle/i.test(L.texte);
     L.pause = /‖$/.test(sansNotes);
@@ -2635,6 +2853,7 @@ body.reperes {--largeur-repere:clamp(185px,21vw,370px)}
   // Après un clic de souris, on rend le clavier au prompteur (Espace = suivre ma voix).
   document.addEventListener("click", function (e) { var b = e.target.closest && e.target.closest("button"); if (b && e.detail > 0) b.blur(); });
   document.addEventListener("keydown", function (e) {
+    if (dialogueJeu.open) return;
     var t = e.target, tag = t && t.tagName;
     if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
     if (tag === "BUTTON" && (e.key === "Enter" || e.key === " ")) return;

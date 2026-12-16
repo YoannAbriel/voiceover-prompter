@@ -33,6 +33,10 @@ Requirements: Python 3, Google Chrome. Developed on Windows.
 
 Optional: the automatic take checks need a Python with `numpy`. Set its path in the `PROMPTEUR_PYTHON_NUMPY` environment variable. Without it, the prompter works, just without the flags.
 
+## Delivery cues
+
+While paused, right-click any word to mark emphasis, soften your delivery, stretch a vowel, or add a pronunciation hint. Set the pace for a line and check its suggested speaking time in the margin. **Jeu** toggles these visual cues. Your edits stay in this browser. Speech recognition still uses the original script. See the [session profile example](README.fr.md#aide-au-jeu-et-à-la-vitesse) to prepare cues ahead of time.
+
 ## Script format
 A plain Markdown file. `##` groups blocks, `###` starts a block (`id · title`), and every line starting with `>` is one line to read:
 

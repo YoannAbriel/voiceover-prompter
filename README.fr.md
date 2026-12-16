@@ -41,6 +41,32 @@ Dans le profil local, ajouter une liste `sections` de vues `{"titre":"…","lect
 
 Une vue peut recevoir `"reperes":{"ab-01":[{"ligne":1,"mot":1,"src":"reperes_film/image.svg","legende":"Repère provisoire"}]}`. Placer les fichiers locaux sous le dossier de la page. Ordonner les repères par ligne d’origine puis par mot suivi, tous deux à partir de 1. La légende ne participe pas à la reconnaissance. Le bouton Images mémorise le masquage. Avec `"formatImages":"plans"` à la racine du profil, un clic sur le plan alterne 2 tailles sur écran large sans changer de mot. Le dictionnaire facultatif `diction` à la racine accepte les mêmes entrées que DITS pour les noms absents du modèle. Garder toutes les données du film hors de ce dépôt.
 
+### Aide au jeu et à la vitesse
+
+À l’arrêt, faire un **clic droit sur un mot**. Choisir de le détacher, de laisser retomber la voix ou de le dire sans accent particulier. Pour tenir un son, répéter la lettre dans le champ, par exemple « trèès ». Vider le champ rend au mot son orthographe habituelle. Le conseil de prononciation et l’allure concernent toute la ligne. **Garder** mémorise les changements dans ce navigateur. **Rétablir la ligne** enlève les réglages personnels de la réplique. Les corrections de texte ont leurs propres réglages.
+
+Le bouton **Jeu** montre ou masque les ajouts. Le vert indique un appui léger, la flèche descendante violette une voix qui se pose. Après une virgule, la flèche horizontale rappelle d’enchaîner. L’orange suit la parole. Le clic gauche sur le mot reste disponible. Les lettres supplémentaires et les conseils ne changent ni la reconnaissance, ni le texte envoyé avec la prise.
+
+La marge indique l’allure de chaque réplique et sa durée de parole approximative, hors pauses. Cliquer sur la durée pour changer l’allure. La voix pilote toujours le défilement. Les durées du profil sont librement choisies. Pour adapter la durée en cas de changement manuel, le calcul utilise 150, 185 et 225 mots par minute pour « Posé », « Conversation » et « Vif », avec un arrondi à la demi-seconde.
+
+Exemple de champs facultatifs dans une entrée de `sections` pour le bloc « ab-01 » dont la première ligne est « C’est très loin, » et la seconde « mais on y est. ».
+
+```json
+{
+  "jeu": {
+    "ab-01": [
+      {"ligne": 1, "mot": "très", "jeu": "appui", "tenue": "trèès"},
+      {"ligne": 2, "mot": "est", "jeu": "poser", "conseil": "Laisse venir le soulagement."}
+    ]
+  },
+  "allure": {
+    "ab-01": [["naturel", 1.5], ["pose", 2]]
+  }
+}
+```
+
+Les lignes et les occurrences d’un mot sont comptées à partir de 1. Écrire le mot visible avec sa casse et ses apostrophes, sans ponctuation extérieure. Pour le viser à sa deuxième apparition, ajouter `"occurrence": 2`. Chaque paire dans `allure` donne le rythme et les secondes de la ligne correspondante, dans l’ordre du texte d’origine.
+
 ### Un dossier de prises par texte
 | Texte de lecture (`videos/<vidéo>/script/`) | Dossier des prises (`videos/<vidéo>/`) |
 |---|---|
