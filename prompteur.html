@@ -203,6 +203,21 @@ body.seance #barre #titre-seance, body.seance #barre #choix-texte {max-width:36v
 body.seance #texte .bloc {padding-top:0}
 body.seance .acte-tete,body.seance .bloc-tete,body.seance .apres,body.seance #menu-plus .archives {display:none}
 body.seance #progres {font-variant-numeric:tabular-nums}
+body.sections #choix-texte {width:clamp(270px,22vw,340px)}
+body.sections #barre > #choix-bloc {width:clamp(160px,15vw,260px);color:var(--fg)}
+body.sections #choix-acte {max-width:22vw}
+body.sections .avant .m-ecoute:not(:disabled) {visibility:visible;color:#8fb0e6}
+body.sections .avant .mot.dit {color:#9ba7bc}
+body.sections #ligne-lecture {border-top:0}
+body.sections #ligne-lecture::before {top:0}
+body.sections #titre-film {color:#9ba7bc;font-size:13px}
+body.reperes #texte {padding-right:calc(var(--largeur-repere) + 32px)}
+body.reperes {--largeur-repere:clamp(185px,21vw,370px)}
+#repere {position:absolute;right:16px;top:26%;margin:0;width:var(--largeur-repere);color:#a3abba;font-size:13px}
+#repere img {display:block;width:100%;aspect-ratio:16 / 9;object-fit:contain;border-radius:8px;background:#10141b}
+#repere figcaption {margin-top:8px;line-height:1.4}
+#scene.miroir #repere {left:16px;right:auto;transform:scaleX(-1)}
+@media(max-width:880px){body.reperes #texte{padding-right:12px} #repere{top:auto;bottom:4px;right:4px;width:128px;background:#080808} #repere figcaption{font-size:11px}}
 </style>
 </head>
 <body>
@@ -255,7 +270,7 @@ body.seance #progres {font-variant-numeric:tabular-nums}
   var PARAMS = new URLSearchParams(location.search);
   // Le profil local est facultatif. Ne jamais afficher brièvement le dernier texte du serveur.
   var qualite = {};
-  var unique = false, seance = null, vue = PARAMS.get("reprise") || "", aPoser = false, etatInitial;
+  var sections = null, unique = false, seance = null, vue = PARAMS.get("reprise") || "", aPoser = false, etatInitial;
   if (location.protocol !== "file:" && !PARAMS.has("libre")) {
     var profil = await fetch("seance.json", {cache:"no-store"});
     if (profil.status !== 404) {
@@ -264,11 +279,16 @@ body.seance #progres {font-variant-numeric:tabular-nums}
       if (!seance.lecture || !seance.titre) throw Error("Profil de séance incomplet");
       document.body.classList.add("seance");
       document.title = seance.titre;
-      unique = seance.unique === true;
-      var vues = unique ? [seance] : [{titre:"À enregistrer", lecture:seance.lecture},
-                  {titre:"Reprises du film", lecture:seance.lecture}].concat(seance.reprises || []);
+      sections = Array.isArray(seance.sections) && seance.sections.length ? seance.sections : null;
+      unique = !sections && seance.unique === true;
+      var vues = sections || (unique ? [seance] : [{titre:"À enregistrer", lecture:seance.lecture},
+                  {titre:"Reprises du film", lecture:seance.lecture}].concat(seance.reprises || []));
       var cible = vues[Number(vue)] || vues[0];
-      aPoser = cible === vues[0];
+      aPoser = !sections && cible === vues[0];
+      if (sections) {
+        document.body.classList.add("sections");
+        document.title = seance.titre + " · " + cible.titre;
+      }
       if (DATA.lecture !== cible.lecture) {
         // Un seul texte à la fois sur le serveur. Garder les autres onglets en enregistrement intacts.
         if (typeof BroadcastChannel !== "undefined") {
@@ -349,6 +369,7 @@ body.seance #progres {font-variant-numeric:tabular-nums}
   function dire(t, erreur) { alerte.textContent = t; alerte.className = erreur ? "erreur" : ""; }
   function fr(x, d) { return (+x).toFixed(d == null ? 1 : d).replace(".", ","); }
 
+  if (seance && seance.diction) Object.assign(DITS, seance.diction);
   function normaliser(s) {
     return s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "")
       .replace(/[’']/g, " ").replace(/[^a-z0-9\s-]/g, " ").replace(/-/g, " ").trim();
@@ -371,7 +392,13 @@ body.seance #progres {font-variant-numeric:tabular-nums}
     return (m === 1 ? "mille" : m1000(m) + " mille") + (r ? " " + m1000(r) : "");
   }
   // « 30 000 » → 30000, « 1,28 » → 1 virgule 28, « % » → pour cent : avant de passer les chiffres en mots
+  // Même développement pour la grammaire et les mots cliquables, un seul repère à l'écran.
   function chiffresEnMots(w) {
+    w = w.replace(/\b1(ᵉʳ|ʳᵉ)(ˢ?)/gu, function (_, suffixe, pluriel) {
+      return (suffixe === "ᵉʳ" ? "premier" : "première") + (pluriel ? "s" : "");
+    }).replace(/\b([2-9]|10)ᵉ(ˢ?)/gu, function (_, n, pluriel) {
+      return ["","","deuxième","troisième","quatrième","cinquième","sixième","septième","huitième","neuvième","dixième"][+n] + (pluriel ? "s" : "");
+    }).replace(/\b1(?=\s+semaine\b)/gi, "une");
     return w.replace(/(\d)[\s\u00a0\u202f](?=\d{3}(?!\d))/g, "$1").replace(/(\d),(\d)/g, "$1 virgule $2").replace(/%/g, " pour cent ");
   }
   function decouperMots(w) {
@@ -566,7 +593,7 @@ body.seance #progres {font-variant-numeric:tabular-nums}
         // espace insécable devant ? ! : ; » et après « : la ponctuation ne passe jamais seule à la ligne
         if (/^\s+$/.test(w)) { p.appendChild(document.createTextNode(/^[?!:;»]/.test(toks[it + 1] || "") || /«$/.test(toks[it - 1] || "") ? " " : " ")); return; }
         var span = document.createElement("span"); span.className = "mot" + (fort ? " fort" : ""); span.textContent = w;
-        var pieces = decouperMots(w), al = aliasDe(w);
+        var pieces = decouperMots(w === "1" && /^semaine\b/i.test(toks[it + 2] || "") ? "une" : w), al = aliasDe(w);
         if (pieces.length && coupure) { seg++; coupure = false; }
         if (pieces.length) pieces.forEach(function (piece) { L.mots.push({ n: piece, el: span, L: L, alias: al[piece] || null, seg: seg }); });
         else L.mots.push({ n: "", el: span, L: L, seg: seg });   // ponctuation seule : jamais une position
@@ -614,13 +641,72 @@ body.seance #progres {font-variant-numeric:tabular-nums}
   function corriger(i) { i = Math.max(0, i); while (i < mots.length && !mots[i].n) i++; return i; }
 
   // ---- Affichage ----
-  var ligneCour = null;
+  var ligneCour = null, avant = null, chapitres, photo, legende, repereActif;
+  function preparerSections() {
+    var titre = document.createElement("span");
+    titre.id = "titre-film"; titre.textContent = seance.titre;
+    choixTexte.before(titre);
+    choixTexte.setAttribute("aria-label","Section");
+    choix.hidden = blocs.length < 2;
+    chapitres = document.createElement("select");
+    chapitres.id = "choix-acte"; chapitres.setAttribute("aria-label","Chapitre");
+    blocs.forEach(function (b, i) {
+      if (!i || b.acte !== blocs[i-1].acte) chapitres.add(new Option(b.acte || b.titre, i));
+      b.debutActe = chapitres.lastChild.value;
+    });
+    chapitres.hidden = chapitres.length < 2;
+    chapitres.onchange = function () {
+      chapitres.blur(); allerA(premierMotDuBloc(+chapitres.value), false, true);
+    };
+    choix.before(chapitres);
+    if (!cible.reperes) return;
+    var cadre = document.createElement("figure"), bouton = document.createElement("button");
+    cadre.id = "repere"; photo = document.createElement("img"); photo.alt = "";
+    legende = document.createElement("figcaption"); cadre.append(photo,legende);
+    scene.append(cadre);
+    bouton.id = "images"; bouton.type = "button"; bouton.textContent = "Images";
+    bouton.title = "Afficher ou masquer les images de référence";
+    $("b-revue").after(bouton);
+    function basculer(actif) {
+      document.body.classList.toggle("reperes", actif); cadre.hidden = !actif;
+      bouton.setAttribute("aria-pressed", String(actif)); bouton.classList.toggle("actif", actif);
+    }
+    basculer(true);
+    try { basculer(localStorage.getItem("prompteur.images") !== "0"); } catch(e) {}
+    bouton.onclick = function () {
+      basculer(cadre.hidden); ajusterScene(); afficher(false); bouton.blur();
+      try { localStorage.setItem("prompteur.images", cadre.hidden ? "0" : "1"); } catch(e) {}
+    };
+  }
+  function suivreRepere(L) {
+    if (!L || !chapitres) return;
+    chapitres.value = blocs[L.ib].debutActe;
+    if (!photo) return;
+    var ligne = L.num, mot = pos - L.premierReel + 1, r = null;
+    (cible.reperes[L.id] || []).forEach(function (item) {
+      if (ligne > item.ligne || (ligne === item.ligne && mot >= (item.mot || 1))) r = item;
+    });
+    if (r === repereActif) return;
+    repereActif = r;
+    if (r) photo.src = r.src; else photo.removeAttribute("src");
+    photo.style.visibility = r ? "visible" : "hidden";
+    legende.textContent = r ? (r.legende || "") : "";
+  }
   function relTop(el) { return el.getBoundingClientRect().top - texte.getBoundingClientRect().top; }
   function afficher(animer) {
     for (var i = 0; i < mots.length; i++) { var el = mots[i].el; el.classList.remove("courant"); el.classList.toggle("dit", i < pos); }
     if (mots[pos] && !libre) { mots[pos].el.classList.remove("dit"); mots[pos].el.classList.add("courant"); }
     var L = ligneCourante();
     if (ligneCour !== L) { if (ligneCour) ligneCour.el.classList.remove("cour"); if (L) L.el.classList.add("cour"); ligneCour = L; }
+    if (sections) {
+      var precedente = pos < mots.length ? ligneAvant() : null;
+      if (precedente !== avant) {
+        if (avant) avant.el.classList.remove("avant");
+        avant = precedente;
+        if (avant) avant.el.classList.add("avant");
+      }
+      suivreRepere(L);
+    }
     var cible = mots[Math.min(pos, mots.length - 1)]; if (!cible) return;
     if (cible.L.ib !== courantBloc) {
       courantBloc = cible.L.ib; choix.value = courantBloc; majBlocEcoute(); confirmeMicro = null;
@@ -816,6 +902,7 @@ body.seance #progres {font-variant-numeric:tabular-nums}
     });
   }
   function ouvrirMicro() {
+    if (sections) { lecteur.pause(); lecteurOrig.pause(); }
     fermerMicro();
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { dire("Ce navigateur ne donne pas accès au micro. Ouvre la page par http://127.0.0.1:8778/ dans Chrome.", true); return Promise.reject(new Error("pas de micro")); }
     var id = choixMicro.value;
@@ -1796,6 +1883,7 @@ body.seance #progres {font-variant-numeric:tabular-nums}
 
   // ---- ⟲ Refaire une ligne (suivi) ----
   function refaire(L) {
+    if (sections) { lecteur.pause(); lecteurOrig.pause(); }
     if (!L || L.muette) return;
     if (libre) annulerLibre("Prise libre annulée.");
     var lancer = function () {
@@ -2404,10 +2492,10 @@ body.seance #progres {font-variant-numeric:tabular-nums}
 
   if (seance) {
     $("montrer-faits").closest("label").classList.add("archives");
-    if (!unique) $("menu-plus").prepend(choix);
+    if (sections) preparerSections(); else if (!unique) $("menu-plus").prepend(choix);
     choixTexte.replaceChildren();
     vues.forEach(function (v, i) {
-      choixTexte.add(new Option(seance.titre + " · " + v.titre, String(i), false, v === cible));
+      choixTexte.add(new Option(sections ? v.titre : seance.titre + " · " + v.titre, String(i), false, v === cible));
     });
     choixTexte.hidden = unique;
     if (unique) {

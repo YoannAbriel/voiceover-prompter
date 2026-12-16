@@ -35,6 +35,12 @@ Pour ne montrer que le travail restant sur un seul texte, ajouter `"unique": tru
 
 Le serveur partage un seul texte entre les onglets. Garder une seule fenêtre de prise. Arrêter l’écoute et attendre les coches avant de changer de texte ou de recharger. Le profil filtre la page, sans restreindre l’API du studio. Pour retrouver le catalogue complet, ouvrir `/prompteur.html?libre=1` ou retirer le profil local. Les arguments explicites du lanceur PowerShell ouvrent aussi le catalogue complet.
 
+### Séance avec sélecteur de sections
+
+Dans le profil local, ajouter une liste `sections` de vues `{"titre":"…","lecture":"videos/…/script/lecture_….md"}`. Donner aussi la première lecture à la racine pour le lanceur. Ce mode remplace les vues par défaut. Chaque section garde le texte entier et son dossier de prises. Elle reprend à la première phrase vierge, même quand une prise précédente est signalée. Les titres de niveau 2 forment le sélecteur de chapitres. Les blocs restent accessibles séparément.
+
+Une vue peut recevoir `"reperes":{"ab-01":[{"ligne":1,"mot":1,"src":"reperes_film/image.svg","legende":"Repère provisoire"}]}`. Placer les fichiers locaux sous le dossier de la page. Ordonner les repères par ligne d’origine puis par mot suivi, tous deux à partir de 1. La légende ne participe pas à la reconnaissance. Le bouton Images mémorise le masquage. Le dictionnaire facultatif `diction` à la racine accepte les mêmes entrées que DITS pour les noms absents du modèle. Garder toutes les données du film hors de ce dépôt.
+
 ### Un dossier de prises par texte
 | Texte de lecture (`videos/<vidéo>/script/`) | Dossier des prises (`videos/<vidéo>/`) |
 |---|---|
