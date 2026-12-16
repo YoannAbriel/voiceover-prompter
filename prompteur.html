@@ -216,6 +216,14 @@ body.reperes {--largeur-repere:clamp(185px,21vw,370px)}
 #repere {position:absolute;right:16px;top:26%;margin:0;width:var(--largeur-repere);color:#a3abba;font-size:13px}
 #repere img {display:block;width:100%;aspect-ratio:16 / 9;object-fit:contain;border-radius:8px;background:#10141b}
 #repere figcaption {margin-top:8px;line-height:1.4}
+@media(min-width:1100px) {
+  body.reperes.plans {--largeur-repere:min(29vw,600px,80vh)}
+  body.reperes.plans.grands {--largeur-repere:min(40vw,860px,87vh)}
+  body.plans #repere {right:22px}
+  body.plans #repere img {cursor:zoom-in}
+  body.plans.grands #repere img {cursor:zoom-out}
+  body.plans #repere figcaption {font-size:clamp(13px,1vw,18px)}
+}
 #scene.miroir #repere {left:16px;right:auto;transform:scaleX(-1)}
 @media(max-width:880px){body.reperes #texte{padding-right:12px} #repere{top:auto;bottom:4px;right:4px;width:128px;background:#080808} #repere figcaption{font-size:11px}}
 </style>
@@ -664,6 +672,15 @@ body.reperes {--largeur-repere:clamp(185px,21vw,370px)}
     cadre.id = "repere"; photo = document.createElement("img"); photo.alt = "";
     legende = document.createElement("figcaption"); cadre.append(photo,legende);
     scene.append(cadre);
+    if (seance.formatImages === "plans") {
+      document.body.classList.add("plans");
+      photo.title = "Cliquer pour agrandir ou réduire le plan";
+      photo.onclick = function () {
+        document.body.classList.toggle("grands"); afficher(false);
+        try { localStorage.setItem("prompteur.grands", document.body.classList.contains("grands") ? "1" : "0"); } catch(e) {}
+      };
+      try { document.body.classList.toggle("grands", localStorage.getItem("prompteur.grands") === "1"); } catch(e) {}
+    }
     bouton.id = "images"; bouton.type = "button"; bouton.textContent = "Images";
     bouton.title = "Afficher ou masquer les images de référence";
     $("b-revue").after(bouton);
